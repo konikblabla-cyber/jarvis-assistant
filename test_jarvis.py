@@ -514,6 +514,13 @@ _real_get_for_ollama = brain.requests.get
 brain.requests.get = lambda *a, **k: (_ for _ in ()).throw(AssertionError("local Ollama was queried in cloud-only mode"))
 assert brain.ollama_models() == []
 brain.requests.get = _real_get_for_ollama
+
+# Local RAG uses deterministic hash vectors and never imports or contacts an embedding server.
+import rag
+memory_vector = rag.get_embedding("Jarvis cloud-only memory test")
+assert memory_vector.shape == (768,) and bool((memory_vector != 0).any())
+assert not hasattr(rag, "requests")
+
 b = brain.Brain.__new__(brain.Brain)
 b.backends, b.down_until = {}, {}
 assert b.backend("nosuch")[0] is None and "no API key" in b.backend("openai")[1]
