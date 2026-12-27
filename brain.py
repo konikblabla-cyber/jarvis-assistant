@@ -3459,7 +3459,7 @@ class Brain:
                 print(f"[brain] {backend}/{model} {time.time() - t:.1f}s skipped: {e}", flush=True)
                 why.append(f"{backend}/{model}: {str(e)[:80]}")
                 self._mark_down(entry, e, entry == entries[0])
-                raise RuntimeError("no model could answer (" + "; ".join(list(dict.fromkeys(why))[:4]) + "); try again in a minute or check "
+        raise RuntimeError("no model could answer (" + "; ".join(list(dict.fromkeys(why))[:4]) + "); try again in a minute or check "
                            "the Models page")
 
     def _mark_down(self, entry, e, is_main):
