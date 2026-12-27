@@ -2531,7 +2531,6 @@ def serve_app(live, brain):
                             self.send_header("Cache-Control", "no-cache")
                             self.send_header("Connection", "close")
                             self.send_header("Vary", "Origin")
-                            origin = self.headers.get("Origin", "")
                             cors = self._v1_cors()
                             if cors.get("Access-Control-Allow-Origin"):
                                 self.send_header("Access-Control-Allow-Origin", cors["Access-Control-Allow-Origin"])
