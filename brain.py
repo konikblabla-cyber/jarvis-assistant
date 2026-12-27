@@ -3399,13 +3399,13 @@ class Brain:
 
     def backend(self, name):
         """The backend called `name`, made on first use for providers from Settings; (None, why) if it can't be."""
+        url = providers().get(name)
+        if not store.settings().get("allow_local_models", False) and (
+                name == "ollama" or (name not in BACKENDS and url and is_local(url))):
+            return None, "local AI is disabled; enable 'Allow local AI models' in Settings to use this computer for inference"
         if name not in self.backends:
-            url = providers().get(name)
             if name not in BACKENDS and not url:
                 return None, "unknown backend (the Models page)"
-            if not store.settings().get("allow_local_models", False) and (
-                    name == "ollama" or (name not in BACKENDS and url and is_local(url))):
-                return None, "local AI is disabled; enable 'Allow local AI models' in Settings to use this computer for inference"
             key = "" if name in BACKENDS else store.secret(name)
             if name not in BACKENDS and not key and not is_local(url):
                 return None, "no API key (the Models page)"
