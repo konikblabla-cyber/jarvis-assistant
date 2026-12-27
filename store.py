@@ -66,7 +66,6 @@ DEFAULT_SETTINGS = {
         "antigravity gemini-3-flash minimal",
         "antigravity gemini-3.8-flash low",
         "aistudio gemini-3.5-flash-lite minimal",
-        "ollama qwen2.5:7b minimal",
     ],
     "typesafe_api_key": "",        # TypeSafe AI Jev key for 70ms System 1 decisions
     "look_models": [], "point_models": [], "point_strong_models": [], "search_models": [], "image_models": [],
@@ -76,8 +75,6 @@ DEFAULT_SETTINGS = {
         "aistudio gemini-3.7-flash low",
         "aistudio gemini-3.5-flash-lite minimal",
         "aistudio gemini-3.1-flash-lite minimal",
-        "ollama qwen2.5:7b minimal",
-        "ollama qwen3.5:latest minimal",
     ],
 }
 
