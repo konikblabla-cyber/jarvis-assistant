@@ -574,15 +574,34 @@ def program_exists(command):
 
 
 def launch(command, env=None):
-    """Start an app without waiting for it. Windows uses CreateProcess directly, never a shell."""
+    """Start an app without invoking a command interpreter."""
     command = str(command or "").strip()
     if not command:
         raise ValueError("no application or command was specified")
     if IS_WINDOWS:
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        # shell=False is intentional: a model-provided name/argument must not be interpreted by cmd.exe.
-        subprocess.Popen(command, shell=False, creationflags=flags, env=env,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        import shlex
+        # Parse the executable and its arguments separately, then let Windows resolve registered apps
+        # (including Opera) through ShellExecute. No cmd.exe / PowerShell command-line evaluation.
+        args = shlex.split(command, posix=False)
+        if not args:
+            raise ValueError("no application or command was specified")
+        executable = args[0]
+        if len(executable) >= 2 and executable[0] == executable[-1] and executable[0] in ("'", '"'):
+            executable = executable[1:-1]
+        basename = os.path.basename(executable).lower()
+        blocked = {
+            "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe",
+            "bash", "sh", "wscript", "wscript.exe", "cscript", "cscript.exe",
+            "mshta", "mshta.exe", "rundll32", "rundll32.exe", "regsvr32", "regsvr32.exe",
+        }
+        script_extensions = {".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta"}
+        if basename in blocked or os.path.splitext(basename)[1] in script_extensions:
+            raise ValueError("command interpreters and scripts must be run through the separately protected Run Command action")
+        parameters = subprocess.list2cmdline([
+            arg[1:-1] if len(arg) >= 2 and arg[0] == arg[-1] and arg[0] in ("'", '"') else arg
+            for arg in args[1:]
+        ])
+        os.startfile(executable, arguments=parameters, cwd=os.getcwd())
     else:
         subprocess.Popen(["bash", "-lc", command], start_new_session=True, env=env, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
