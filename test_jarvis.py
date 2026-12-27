@@ -993,6 +993,11 @@ assert store.DEFAULT_SETTINGS["keep_awake_when_away"] is False and store.DEFAULT
 import security
 assert security.classify_tool("browser_click", {}) == security.RED
 assert security.classify_tool("run_command", {"command": "Set-Content notes.txt secret"}) == security.RED
+assert security.classify_tool("act", {"steps": [{"type": "Send this"} , {"keys": "Return"}]}) == security.RED
+assert security.classify_tool("act", {"steps": [{"expect": "inbox is open"}]}) != security.RED
+assert security.classify_tool("undo_last_action", {}) == security.RED
+assert security.classify_tool("goal_list", {}) == security.GREEN
+assert security.classify_tool("unregistered_tool", {}) == security.RED
 _real_classify = security.classify_tool
 security.classify_tool = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("simulated guard failure"))
 _guard = brain.Brain.__new__(brain.Brain)
