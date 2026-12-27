@@ -73,6 +73,23 @@ TOOL_TIERS = {
     "spawn_subagent": YELLOW,
     "goal_dispatch_worker": YELLOW,
     "cancel_subagent": YELLOW,
+    "goal_create": YELLOW,
+    "goal_update_step": YELLOW,
+    "goal_list": GREEN,
+    "list_subagents": GREEN,
+    "list_camera_scans": GREEN,
+    "analyze_camera_scan": GREEN,
+    "speak_offline": YELLOW,
+    "clipboard_history": GREEN,
+    "clipboard_transform": YELLOW,
+    "search_screen_rewind": GREEN,
+    "graph_remember": YELLOW,
+    "graph_query": GREEN,
+    "ui_controls": GREEN,
+    "read_webpage": GREEN,
+    "undo_last_action": RED,
+    "lead_hunter_scan": GREEN,
+    "lead_hunter_audit": GREEN,
     # Red
     "run_command": RED,
     "close_window": RED,
@@ -101,7 +118,7 @@ _snapshots = []  # list of dicts: {"id", "timestamp", "type": "git"|"file", "tar
 
 def classify_tool(tool_name: str, args: dict) -> str:
     """Classifies a tool execution into Green, Yellow, or Red using Jev System 1 risk assessment."""
-    tier = TOOL_TIERS.get(tool_name, YELLOW)
+    tier = TOOL_TIERS.get(tool_name, RED)
     if tool_name == "run_command":
         cmd = args.get("command", "") or args.get("cmd", "") or args.get("CommandLine", "") or ""
         if DESTRUCTIVE_COMMAND_PATTERNS.search(str(cmd)):
@@ -111,6 +128,13 @@ def classify_tool(tool_name: str, args: dict) -> str:
             risk = jev.assess_command_risk(cmd)
             return risk.get("tier", RED)
         except Exception:
+            return RED
+    if tool_name == "act":
+        steps = args.get("steps") or []
+        # A multi-step UI action can send messages, submit forms, or modify files.
+        # Read-only waits/expectations remain low-friction; actual interaction needs approval.
+        mutating_steps = {"click", "click_on", "button", "type", "set_text", "keys", "press", "close"}
+        if any(isinstance(step, dict) and any(key in step for key in mutating_steps) for step in steps):
             return RED
     if tool_name == "browser_fill" and args.get("submit"):
         return RED
