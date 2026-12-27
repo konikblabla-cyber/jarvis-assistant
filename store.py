@@ -38,7 +38,6 @@ DEFAULT_SETTINGS = {
     "checks_every": 60,            # minutes between those checks (each one is a few agent requests)
     "checks_notify": True,         # announce check findings unprompted (when false, findings stay quiet until asked)
     "echo_cancel": False,          # PipeWire echo cancelling (Linux): talk over Jarvis on speakers (experimental)
-    "allow_local_models": False,   # cloud-only by default; local CPU/GPU inference requires an explicit opt-in
     "clipboard_monitoring": False, # never collect copied text unless the user enables it
     "screen_rewind": False,        # never sample screen text in the background unless enabled
     "learn_my_voice": False,        # learn from real wake-ups to ignore things that aren't you saying "Hey Jarvis"
