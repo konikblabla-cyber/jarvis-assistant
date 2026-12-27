@@ -192,12 +192,11 @@ Antigravity's sign-in details: install the [opencode-antigravity-auth](https://w
 plugin (`npm i -g opencode-antigravity-auth`) and Jarvis reads them from it, or put `ANTIGRAVITY_CLIENT_ID` and
 `ANTIGRAVITY_CLIENT_SECRET` in the env file.
 
-**Cloud-first by default**: Jarvis uses configured cloud providers. Local model backends are disabled unless you explicitly
-turn on **Allow local AI models** in Settings. When enabled, a local Ollama or localhost OpenAI-compatible server can use
-your CPU/GPU and electricity. When cloud models cannot answer (including after a quota limit), Jarvis reports the error;
-it does not silently switch to local inference.
+**Cloud-only AI**: Jarvis uses configured cloud providers. Local Ollama, localhost and private-network model servers
+are blocked, and no local language model is loaded on your CPU or GPU. When cloud models cannot answer (including after
+a quota limit), Jarvis reports the error and stops; there is no local inference fallback.
 
-**Your own backends in code**: create `local_backends.py` next to `jarvis.py` (it's gitignored) to add another model provider.
+**Custom model backends**: custom providers must be public cloud services. Localhost, private-network and local inference endpoints are blocked.
 It's imported at startup and can register itself:
 
 ```python
