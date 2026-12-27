@@ -10,12 +10,6 @@ import time
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 _gpu_cache = {"time": 0.0, "data": None}
 
-try:
-    import store
-except ImportError:
-    store = None
-
-
 def get_cpu_info():
     """Detects CPU model and physical/logical core counts."""
     name = platform.processor() or "Unknown CPU"
