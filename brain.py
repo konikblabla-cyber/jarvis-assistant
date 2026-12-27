@@ -411,7 +411,8 @@ def is_local(url):
     host = (urlparse(str(url or "")).hostname or "").rstrip(".").lower()
     if not host:
         return False
-    if host in ("localhost", "host.docker.internal") or host.endswith((".localhost", ".local")):
+    if (host in ("localhost", "host.docker.internal") or "." not in host
+            or host.endswith((".localhost", ".local", ".lan", ".home", ".internal", ".test"))):
         return True
     try:
         address = ipaddress.ip_address(host)
@@ -421,7 +422,9 @@ def is_local(url):
 
 
 def ollama_models():
-    """The models Ollama has downloaded, or None if it isn't running."""
+    """The models Ollama has downloaded, or an empty list when local AI is disabled."""
+    if not store.settings().get("allow_local_models", False):
+        return []
     try:
         return [m["name"] for m in requests.get(OLLAMA + "/api/tags", timeout=2).json().get("models", [])]
     except (requests.RequestException, ValueError):
