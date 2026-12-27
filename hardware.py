@@ -139,7 +139,7 @@ def profile_hardware():
     cpu = get_cpu_info()
     ram = get_ram_info()
     gpu = get_gpu_info()
-    models = get_local_models()
+    models = get_local_models() if store and store.settings().get("allow_local_models", False) else []
     vram_mb = gpu.get("vram_total_mb", 0)
 
     # Compute recommendations
@@ -220,18 +220,15 @@ def apply_profile(profile=None):
     best_model = profile["active_best_local_model"]
     os.environ["JARVIS_NUM_CTX"] = str(profile["recommended_num_ctx"])
 
-    if store:
+    if store and store.settings().get("allow_local_models", False):
         s = store.settings()
         agent_models = list(s.get("agent_models", []))
         local_entry = f"ollama {best_model} minimal"
-        
-        # Ensure optimal local fallback is registered in chain
-        clean_chain = [e for e in agent_models if not e.startswith("ollama ")]
+        clean_chain = [entry for entry in agent_models if not entry.startswith("ollama ")]
         clean_chain.append(local_entry)
-        
         try:
             store.update_settings({"agent_models": clean_chain})
-            print(f"[Hardware] Saved local fallback '{local_entry}' into agent_models chain.")
+            print(f"[Hardware] Saved optional local model '{local_entry}' into agent_models.")
         except Exception as e:
             print(f"[Hardware] Warning: could not update settings: {e}")
 
@@ -273,10 +270,13 @@ def is_gaming_active() -> bool:
 
 
 def arbitrate_vram() -> dict:
-    """If 3D game is detected, evicts Ollama models from RTX 3070 VRAM immediately."""
+    """Evict local Ollama models during gaming, but only when the user explicitly enables local inference."""
     global _vram_gaming_active
     gaming = is_gaming_active()
     _vram_gaming_active = gaming
+    if not store or not store.settings().get("allow_local_models", False):
+        return {"gaming_active": gaming, "evicted_models": [], "vram_protection_active": False,
+                "reason": "local AI is disabled"}
     evicted = []
 
     if gaming:
