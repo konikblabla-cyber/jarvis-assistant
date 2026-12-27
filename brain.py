@@ -425,7 +425,7 @@ def is_local(url):
 
 
 def ollama_models():
-    """Local model discovery is intentionally disabled: Jarvis uses cloud AI only."""
+    """Local model discovery is intentionally disabled; this endpoint never queries local AI servers."""
     return []
 
 
@@ -495,7 +495,7 @@ class OpenAICompatible:
                                                                "parameters": d.get("parametersJsonSchema") or obj()}} for d in fns]
         try:
             r = self.http.post(f"{self.url}/chat/completions", json=body, headers={"Authorization": f"Bearer {self.key}"} if self.key else {},
-                               timeout=(5, 300 if is_local(self.url) else READ_TIMEOUT.get(thinking, 60)))  # (local models load slowly)
+                               timeout=(5, READ_TIMEOUT.get(thinking, 60)))
         except requests.Timeout:
             raise Overloaded("timed out")
         except requests.ConnectionError:
@@ -507,7 +507,7 @@ class OpenAICompatible:
             usage = r.json().get("usage", {})
             in_tok = usage.get("prompt_tokens", 0)
             out_tok = usage.get("completion_tokens", 0)
-            source = "ollama" if "ollama" in self.url else "openai"
+            source = "cloud"
             security.record_token_usage(model, input_tokens=in_tok, output_tokens=out_tok, source=source)
         except Exception:
             pass
