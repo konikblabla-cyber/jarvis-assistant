@@ -2792,7 +2792,6 @@ def models_for(job):
             ("antigravity", "gemini-3.5-flash-lite", "minimal"),
             ("antigravity", "gemini-3-flash", "minimal"),
             ("antigravity", "gemini-3.8-flash", "low"),
-            ("ollama", "qwen2.5:7b", "minimal"),
         ]
     return [entry(line) for line in store.settings()[f"{job}_models"]] or \
         {"look": LOOK_MODELS, "point": POINT_MODELS, "point_strong": POINT_MODELS_STRONG, "search": SEARCH_MODELS, "image": IMAGE_MODELS}[job]
@@ -2858,14 +2857,6 @@ class Brain:
         pointer[1] = lambda contents: self._generate(contents, entries=models_for("point_strong"))
         grounder[0] = lambda contents: self._generate(contents, entries=models_for("search"), tools=[{"googleSearch": {}}])
 
-        def warm_up():  # token + TLS connection ready before the first real question
-            if not any(self.backend(entry[0])[0] for entry in chain()):
-                return  # no key yet: nothing to warm up, and the first request says what's missing
-            try:
-                self._generate([{"role": "user", "parts": [{"text": "hi"}]}])
-            except Exception as e:
-                notify(f"Can't reach Gemini yet: {e}")
-        threading.Thread(target=warm_up, daemon=True).start()
 
     # ---- plugins
     def load_plugins(self):
@@ -3266,25 +3257,43 @@ class Brain:
 
     def _run_tool(self, name, args):
         t0 = time.time()
-        tier = "yellow"
         try:
             import security
             tier = security.classify_tool(name, args)
-            if tier == security.RED:
-                if not args.get("confirmed") and not self.unattended:
-                    approved = security.request_hitl_approval(name, args, timeout_sec=15.0)
-                    if not approved:
-                        return {"error": f"Security Guardrail: Action '{name}' denied or timed out (15s auto-deny)."}, None
-                    args["confirmed"] = True
+        except Exception as e:
+            # Safety classification must never fail open: if the guard cannot make a decision,
+            # refuse the action instead of silently running it.
+            return {"error": f"not run: the security checks are unavailable ({str(e)[:200]}). Restart Jarvis and try again."}, None
 
-                target = args.get("path") or args.get("file") or args.get("target") or None
-                security.create_snapshot(target, description=f"Before {name}")
-            else:
-                target = args.get("path") or args.get("file") or args.get("target") or None
+        unattended = bool(getattr(self, "unattended", False))
+        if tier == security.RED:
+            if unattended and not args.get("confirmed"):
+                return {"error": "not run: this action needs the user's approval; background tasks cannot approve their own changes."}, None
+            if not args.get("confirmed") and not unattended:
+                try:
+                    approved = security.request_hitl_approval(name, args, timeout_sec=15.0)
+                except Exception as e:
+                    return {"error": f"not run: approval could not be checked ({str(e)[:200]})."}, None
+                if not approved:
+                    return {"error": f"Security Guardrail: Action '{name}' denied or timed out (15s auto-deny)."}, None
+                args["confirmed"] = True
+
+            target = args.get("path") or args.get("file") or args.get("target") or None
+            try:
                 if target and os.path.isfile(target):
+                    if not security.snapshot_file_edit(target, description=f"Before {name}"):
+                        return {"error": f"not run: could not create a safety backup before {name}."}, None
+                else:
+                    security.create_snapshot(target, description=f"Before {name}")
+            except Exception as e:
+                return {"error": f"not run: could not prepare a safety backup before {name} ({str(e)[:200]})."}, None
+        else:
+            target = args.get("path") or args.get("file") or args.get("target") or None
+            if target and os.path.isfile(target):
+                try:
                     security.snapshot_file_edit(target, description=f"Before {name}")
-        except Exception:
-            pass
+                except Exception:
+                    pass
 
         if name == "undo_last_action":
             import security
@@ -3394,6 +3403,9 @@ class Brain:
             url = providers().get(name)
             if name not in BACKENDS and not url:
                 return None, "unknown backend (the Models page)"
+            if not store.settings().get("allow_local_models", False) and (
+                    name == "ollama" or (name not in BACKENDS and url and is_local(url))):
+                return None, "local AI is disabled; enable 'Allow local AI models' in Settings to use this computer for inference"
             key = "" if name in BACKENDS else store.secret(name)
             if name not in BACKENDS and not key and not is_local(url):
                 return None, "no API key (the Models page)"
@@ -3447,36 +3459,7 @@ class Brain:
                 print(f"[brain] {backend}/{model} {time.time() - t:.1f}s skipped: {e}", flush=True)
                 why.append(f"{backend}/{model}: {str(e)[:80]}")
                 self._mark_down(entry, e, entry == entries[0])
-                # Active Multi-Engine Local Fallback Matrix:
-        # If all configured cloud entries failed or were rate-limited (HTTP 429), failover to healthy local Ollama engine
-        # Only when 3D game is not active (to preserve full 8GB VRAM)
-        try:
-            import hardware
-            if not hardware.is_gaming_active():
-                prof = hardware.profile_hardware()
-                if prof.get("ollama_online") and prof.get("installed_local_models"):
-                    local_model = prof.get("active_best_local_model", "qwen2.5:7b")
-                    local_entry = ("ollama", local_model, "minimal")
-                    if local_entry not in entries:
-                        be, problem = self.backend("ollama")
-                        if be:
-                            self.notify(f"⚡ Cloud quota rate-limit hit. Seamlessly routing to local Ollama ({local_model})...")
-                            t = time.time()
-                            parts = be.generate(contents, local_model, "minimal", **kw)
-                            try:
-                                import scrubber
-                                parts = scrubber.unscrub_inbound(parts)
-                            except Exception:
-                                pass
-                            print(f"[brain] (local_fallback_executed) ollama/{local_model} {time.time() - t:.1f}s", flush=True)
-                            count_use("ollama", local_model)
-                            return parts
-            else:
-                why.append("local_fallback skipped: 3D game active (VRAM preserved for gaming)")
-        except Exception as fb_err:
-            why.append(f"local_fallback: {fb_err}")
-
-        raise RuntimeError("no model could answer (" + "; ".join(list(dict.fromkeys(why))[:4]) + "); try again in a minute or check "
+                raise RuntimeError("no model could answer (" + "; ".join(list(dict.fromkeys(why))[:4]) + "); try again in a minute or check "
                            "the Models page")
 
     def _mark_down(self, entry, e, is_main):
