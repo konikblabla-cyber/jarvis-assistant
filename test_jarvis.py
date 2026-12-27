@@ -1010,6 +1010,8 @@ assert store.DEFAULT_SETTINGS["keep_awake_when_away"] is False and store.DEFAULT
 import security
 assert security.classify_tool("browser_click", {}) == security.RED
 assert security.classify_tool("run_command", {"command": "Set-Content notes.txt secret"}) == security.RED
+assert security.classify_tool("launch", {"command": r"C:\Users\Admin\Downloads\unknown.exe"}) == security.RED
+assert security.classify_tool("launch", {"command": "opera"}) != security.RED
 assert security.classify_tool("act", {"steps": [{"type": "Send this"} , {"keys": "Return"}]}) == security.RED
 assert security.classify_tool("act", {"steps": [{"expect": "inbox is open"}]}) != security.RED
 assert security.classify_tool("undo_last_action", {}) == security.RED
