@@ -543,7 +543,7 @@ parts = brain.from_openai({"choices": [{"message": {"content": "ok", "reasoning_
     {"id": "c1", "function": {"name": "remember", "arguments": '{"fact": "x"}'}}]}}]})
 assert parts == [{"text": "hmm", "thought": True}, {"text": "ok"}, {"functionCall": {"name": "remember", "args": {"fact": "x"}, "id": "c1"}}]
 
-# a local keyless server (like Ollama): tools offered, no Authorization header, tool call then answer
+# A local test HTTP server exercises the adapter; production model routing blocks local endpoints.
 seen = []
 class Fake(BaseHTTPRequestHandler):
     def do_POST(self):
