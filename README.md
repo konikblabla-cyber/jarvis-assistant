@@ -69,8 +69,8 @@ app with a notch at the top of the screen and a native dashboard window.
   its tools.
 
 ### Privacy and compute
-- AI reasoning and conversation run through the configured cloud provider. The PC only handles the microphone, wake-word
-  detection, interface and approved Windows actions; no local large language model is started by default.
+- AI reasoning and conversation run through configured cloud providers. The PC handles microphone capture, lightweight
+  wake-word detection, the interface and approved Windows actions; no local language model is loaded.
 - **Clipboard history** and **Screen Rewind** are off by default. Enable them only in Settings; copied text and OCR text
   are stored locally. Short microphone clips for wake-word learning are also off unless you enable *Learn my voice*.
 - **Keep PC awake when my phone is away** is off by default, so the phone geofence does not prevent normal sleep.
