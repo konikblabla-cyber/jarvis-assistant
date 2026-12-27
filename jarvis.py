@@ -1814,7 +1814,7 @@ PROVIDER_NAME = re.compile(r"^[a-z0-9_]{1,24}$")
 
 
 def models_info():
-    """Providers (never their keys: only whether one is saved), where keys are kept, and Ollama's local models."""
+    """Cloud providers (never their keys), secure key storage and local-model availability (always disabled)."""
     import brain as brain_mod
     try:
         gemini = bool(brain_mod.api_key())
