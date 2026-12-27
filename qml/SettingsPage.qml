@@ -73,7 +73,7 @@ ScrollPage {
                                  { value: "brief", label: "Brief: just the answer" }] } }
             Setting { label: "Language Jarvis speaks and listens for"
                 Select { Layout.fillWidth: true; model: Object.keys(page.languages).map(k => ({ value: k, label: page.languages[k] }))
-                         value: page.s.language || "en-US"; onPicked: v => page.set("language", v) } }
+                         value: page.s.language || "pl-PL"; onPicked: v => page.set("language", v) } }
         }
         Switches {
             Toggle { Layout.fillWidth: true; text: "Fast voice"; hint: "Answer without thinking first: about 0.3 s quicker, a little less sharp"
@@ -100,7 +100,7 @@ ScrollPage {
                     hint: "Makes the next wake-up instant" }
         }
         Switches {
-            Toggle { Layout.fillWidth: true; text: "Learn my voice"; hint: "Wake-ups you dismiss teach Jarvis what isn't you"
+            Toggle { Layout.fillWidth: true; text: "Learn my voice"; hint: "When enabled, keeps short microphone clips locally to train the wake-word verifier"
                      checked: !!page.s.learn_my_voice; onToggled: page.set("learn_my_voice", checked) }
             Line {}
             Toggle { Layout.fillWidth: true; text: "Echo cancelling"; hint: "Keeps the PC's own sound (Jarvis, games, videos, calls) out of the mic, so it isn't heard as you, and you can talk over Jarvis (PipeWire; restart Jarvis to apply)"
@@ -178,8 +178,29 @@ ScrollPage {
     }
 
     Section {
-        title: "Your instructions"
-        description: "How Jarvis should behave, and things it should know about you."
+        title: "Privacy & performance"
+        description: "These features are off by default. Turn on only the background monitoring you actually want."
+        Switches {
+            Toggle { Layout.fillWidth: true; text: "Clipboard history"
+                     hint: "Reads copied text every 0.5 s and stores a short local history. Nothing is sent to the cloud unless you ask Jarvis to use it."
+                     checked: !!page.s.clipboard_monitoring; onToggled: page.set("clipboard_monitoring", checked) }
+            Line {}
+            Toggle { Layout.fillWidth: true; text: "Screen Rewind"
+                     hint: "When the active app/window changes, extracts visible text locally for later search. Does not run unless enabled."
+                     checked: !!page.s.screen_rewind; onToggled: page.set("screen_rewind", checked) }
+            Line {}
+            Toggle { Layout.fillWidth: true; text: "Allow local AI models"
+                     hint: "Off: AI inference stays in the cloud. On: local Ollama or localhost model servers may use your CPU/GPU and electricity."
+                     checked: !!page.s.allow_local_models; onToggled: page.set("allow_local_models", checked) }
+            Line {}
+            Toggle { Layout.fillWidth: true; text: "Keep PC awake when my phone is away"
+                     hint: "Lets the phone connect remotely while you are away, but prevents normal sleep and uses more electricity."
+                     checked: !!page.s.keep_awake_when_away; onToggled: page.set("keep_awake_when_away", checked) }
+        }
+    }
+
+    Section {
+        title: "Your instructions"        description: "How Jarvis should behave, and things it should know about you."
         Area { text: page.s.extra_instructions || ""; onDone: v => page.set("extra_instructions", v) }
     }
 
