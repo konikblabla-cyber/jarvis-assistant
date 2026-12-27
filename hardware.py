@@ -1,4 +1,4 @@
-"""Jarvis Hardware Auto-Profiler: detects CPU, RAM, GPU/VRAM and configures optimal LLM inference tiers."""
+"""Lightweight hardware diagnostics; all language-model inference runs in the cloud."""
 import json
 import os
 import platform
@@ -9,12 +9,6 @@ import time
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 _gpu_cache = {"time": 0.0, "data": None}
-
-try:
-    import store
-except ImportError:
-    store = None
-
 
 def get_cpu_info():
     """Detects CPU model and physical/logical core counts."""
@@ -120,79 +114,31 @@ def _detect_gpu():
 
 
 def get_local_models():
-    """Queries running local Ollama engine for installed models."""
-    import urllib.request
-    ollama_host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
-    if "://" not in ollama_host:
-        ollama_host = "http://" + ollama_host
-    try:
-        req = urllib.request.Request(f"{ollama_host}/api/tags", headers={"User-Agent": "Jarvis-HardwareProfiler"})
-        with urllib.request.urlopen(req, timeout=2) as resp:
-            data = json.loads(resp.read().decode())
-            return [m["name"] for m in data.get("models", [])]
-    except Exception:
-        return []
+    """Local language-model discovery is intentionally disabled; Jarvis uses cloud AI only."""
+    return []
 
 
 def profile_hardware():
-    """Full hardware audit and LLM tier sizing."""
+    """Report device specifications only; language-model sizing belongs to the cloud provider."""
     cpu = get_cpu_info()
     ram = get_ram_info()
     gpu = get_gpu_info()
-    models = get_local_models()
-    vram_mb = gpu.get("vram_total_mb", 0)
-
-    # Compute recommendations
-    if vram_mb >= 15000:
-        recommended_tier = "14B-32B Q4"
-        recommended_model = "qwen2.5:14b"
-        num_ctx = 32768
-    elif vram_mb >= 7000:  # e.g. RTX 3070 8GB
-        recommended_tier = "7B-9B Q4"
-        recommended_model = "qwen2.5:7b"
-        num_ctx = 16384
-    elif vram_mb >= 3500:
-        recommended_tier = "3B-4B Q4"
-        recommended_model = "llama3.2:3b"
-        num_ctx = 8192
-    else:
-        # Fall back to CPU inference sizing by RAM
-        if ram["total_gb"] >= 32:
-            recommended_tier = "CPU 7B Q4"
-            recommended_model = "qwen2.5:7b"
-            num_ctx = 8192
-        else:
-            recommended_tier = "CPU 1.5B-3B Q4"
-            recommended_model = "llama3.2:3b"
-            num_ctx = 4096
-
-    # Select best installed model matching tier if available
-    installed_best = None
-    priority_models = [recommended_model, "qwen2.5:7b", "qwen3.5:latest", "mistral:latest", "llama3.1:latest", "llama3.2:3b"]
-    for pm in priority_models:
-        if pm in models:
-            installed_best = pm
-            break
-    if not installed_best and models:
-        installed_best = models[0]
-
     return {
         "cpu": cpu,
         "ram": ram,
         "gpu": gpu,
-        "ollama_online": len(models) > 0,
-        "installed_local_models": models,
-        "recommended_tier": recommended_tier,
-        "recommended_model": recommended_model,
-        "active_best_local_model": installed_best or recommended_model,
-        "recommended_num_ctx": num_ctx,
+        "ollama_online": False,
+        "installed_local_models": [],
+        "recommended_tier": "Cloud-hosted",
+        "recommended_model": "Cloud provider",
+        "active_best_local_model": "",
+        "recommended_num_ctx": 0,
     }
-
 
 def print_audit_report(profile):
     """Outputs a clean CLI diagnostic report."""
     print("=" * 60)
-    print("  JARVIS SYSTEM HARDWARE & LOCAL INFERENCE PROFILE")
+    print("  JARVIS SYSTEM HARDWARE PROFILE")
     print("=" * 60)
     print(f" CPU:         {profile['cpu']['name']}")
     print(f" Cores:       {profile['cpu']['physical_cores']} Physical / {profile['cpu']['logical_threads']} Threads")
@@ -200,41 +146,14 @@ def print_audit_report(profile):
     print(f" GPU:         {profile['gpu']['name']} ({profile['gpu']['vendor']})")
     print(f" VRAM:        {profile['gpu']['vram_total_mb']} MB Total ({profile['gpu']['vram_free_mb']} MB Free)")
     print("-" * 60)
-    print(f" Ollama:      {'Online (Port 11434)' if profile['ollama_online'] else 'Offline / Not Detected'}")
-    if profile["installed_local_models"]:
-        print(f" Local Models: {', '.join(profile['installed_local_models'])}")
-    else:
-        print(" Local Models: None found in Ollama library")
-    print("-" * 60)
-    print(f" Sizing Tier: {profile['recommended_tier']}")
-    print(f" Rec. Model:  {profile['recommended_model']} (Active: {profile['active_best_local_model']})")
-    print(f" Context Win: {profile['recommended_num_ctx']} tokens (JARVIS_NUM_CTX)")
+    print(" AI inference: Cloud-hosted (no local LLM)")
     print("=" * 60)
 
 
 def apply_profile(profile=None):
-    """Updates settings.json and environment to ensure local fallback and context size are calibrated."""
+    """Updates lightweight hardware diagnostics; never configures a local language model."""
     if profile is None:
         profile = profile_hardware()
-
-    best_model = profile["active_best_local_model"]
-    os.environ["JARVIS_NUM_CTX"] = str(profile["recommended_num_ctx"])
-
-    if store:
-        s = store.settings()
-        agent_models = list(s.get("agent_models", []))
-        local_entry = f"ollama {best_model} minimal"
-        
-        # Ensure optimal local fallback is registered in chain
-        clean_chain = [e for e in agent_models if not e.startswith("ollama ")]
-        clean_chain.append(local_entry)
-        
-        try:
-            store.update_settings({"agent_models": clean_chain})
-            print(f"[Hardware] Saved local fallback '{local_entry}' into agent_models chain.")
-        except Exception as e:
-            print(f"[Hardware] Warning: could not update settings: {e}")
-
     return profile
 
 
@@ -273,34 +192,16 @@ def is_gaming_active() -> bool:
 
 
 def arbitrate_vram() -> dict:
-    """If 3D game is detected, evicts Ollama models from RTX 3070 VRAM immediately."""
+    """Report gaming state without contacting or managing local language-model servers."""
     global _vram_gaming_active
     gaming = is_gaming_active()
     _vram_gaming_active = gaming
-    evicted = []
-
-    if gaming:
-        import requests
-        try:
-            r = requests.get("http://localhost:11434/api/ps", timeout=1.5)
-            if r.ok:
-                models = r.json().get("models", [])
-                for m in models:
-                    m_name = m.get("name")
-                    if m_name:
-                        requests.post("http://localhost:11434/api/generate",
-                                      json={"model": m_name, "keep_alive": 0}, timeout=1.5)
-                        evicted.append(m_name)
-                        print(f"[Hardware/VRAM] Evicted {m_name} from VRAM for gaming performance.", flush=True)
-        except Exception:
-            pass
-
     return {
         "gaming_active": gaming,
-        "evicted_models": evicted,
-        "vram_protection_active": gaming
+        "evicted_models": [],
+        "vram_protection_active": False,
+        "reason": "Jarvis uses cloud AI and does not load local language models",
     }
-
 
 def is_system_idle(cpu_threshold: float = 35.0, require_no_gaming: bool = True) -> bool:
     """Bandwidth / Hardware Scheduler check: returns True only if GPU/CPU is idle and no 3D game is active."""

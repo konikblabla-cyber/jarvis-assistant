@@ -1,6 +1,5 @@
-"""Jarvis's brain: a Gemini agent with PC tools, web search, Photopea and plugins (MCP servers, e.g. Composio).
-Models come from your Google AI Studio API key (GEMINI_API_KEY, in the environment or the env file in Jarvis's config
-folder). An optional local_backends.py can add more backends (see the README). The "agent_models" setting decides the order."""
+"""Jarvis's cloud AI brain: Gemini and approved public cloud model providers, with PC tools and MCP plugins.
+Model requests are sent to cloud providers. Local language-model backends are deliberately not loaded or supported."""
 import asyncio, base64, hashlib, ipaddress, json, os, re, select, shutil, socket, subprocess, tempfile, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlencode, urlparse
@@ -389,17 +388,14 @@ class Antigravity:
         return sorted({re.sub(r"-tiered$", "", k) for k, v in found.items() if isinstance(v, dict) and v.get("supportsThinking")})
 
 
-# name -> class with generate(contents, model, thinking, tools=None, system=None, **options); local_backends.py may add more
+# Only cloud-hosted built-in model providers are loaded.
 BACKENDS = {"aistudio": AIStudio, "antigravity": Antigravity}
 
 
 # ---------------------------------------------------------------- any OpenAI-compatible API, with your own key
-OLLAMA = (os.environ.get("OLLAMA_HOST") or "http://localhost:11434").rstrip("/")
-OLLAMA = OLLAMA if "://" in OLLAMA else "http://" + OLLAMA
 PROVIDERS = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com/v1",
              "openrouter": "https://openrouter.ai/api/v1", "groq": "https://api.groq.com/openai/v1",
-             "deepseek": "https://api.deepseek.com/v1", "mistral": "https://api.mistral.ai/v1", "xai": "https://api.x.ai/v1",
-             "ollama": OLLAMA + "/v1"}
+             "deepseek": "https://api.deepseek.com/v1", "mistral": "https://api.mistral.ai/v1", "xai": "https://api.x.ai/v1"}
 
 
 def providers():
@@ -407,15 +403,30 @@ def providers():
 
 
 def is_local(url):
-    return urlparse(url).hostname in ("localhost", "127.0.0.1", "::1")
+    """Treat loopback, private, link-local and local-network hostnames as local compute."""
+    host = (urlparse(str(url or "")).hostname or "").rstrip(".").lower()
+    if not host:
+        return False
+    if (host in ("localhost", "host.docker.internal") or "." not in host
+            or host.endswith((".localhost", ".local", ".lan", ".home", ".home.arpa", ".internal", ".test"))):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+        return not address.is_global
+    except ValueError:
+        # A public-looking hostname can still resolve to a private or loopback address (DNS rebinding).
+        try:
+            addresses = socket.getaddrinfo(host, urlparse(str(url)).port or 443, proto=socket.IPPROTO_TCP)
+            return not addresses or any(
+                not ipaddress.ip_address(item[4][0].split("%")[0]).is_global for item in addresses
+            )
+        except (socket.gaierror, UnicodeError, OSError, ValueError):
+            return False
 
 
 def ollama_models():
-    """The models Ollama has downloaded, or None if it isn't running."""
-    try:
-        return [m["name"] for m in requests.get(OLLAMA + "/api/tags", timeout=2).json().get("models", [])]
-    except (requests.RequestException, ValueError):
-        return None
+    """Local model discovery is intentionally disabled; this endpoint never queries local AI servers."""
+    return []
 
 
 def to_openai(contents, system=None, signatures=False):
@@ -467,7 +478,7 @@ def from_openai(reply):
 
 
 class OpenAICompatible:
-    """OpenAI, Anthropic, OpenRouter, Groq, Ollama and anything else with an OpenAI-style /chat/completions."""
+    """Public cloud providers with an OpenAI-style /chat/completions API."""
 
     def __init__(self, name, url, key=""):
         if key and urlparse(url).scheme != "https" and not is_local(url):
@@ -484,11 +495,11 @@ class OpenAICompatible:
                                                                "parameters": d.get("parametersJsonSchema") or obj()}} for d in fns]
         try:
             r = self.http.post(f"{self.url}/chat/completions", json=body, headers={"Authorization": f"Bearer {self.key}"} if self.key else {},
-                               timeout=(5, 300 if is_local(self.url) else READ_TIMEOUT.get(thinking, 60)))  # (local models load slowly)
+                               timeout=(5, READ_TIMEOUT.get(thinking, 60)))
         except requests.Timeout:
             raise Overloaded("timed out")
         except requests.ConnectionError:
-            raise Overloaded(f"can't reach {self.url}" + (" (is Ollama running?)" if self.name == "ollama" else ""))
+            raise Overloaded(f"can't reach cloud provider {urlparse(self.url).hostname}")
         if not r.ok:
             raise http_error(r)
         try:
@@ -496,7 +507,7 @@ class OpenAICompatible:
             usage = r.json().get("usage", {})
             in_tok = usage.get("prompt_tokens", 0)
             out_tok = usage.get("completion_tokens", 0)
-            source = "ollama" if "ollama" in self.url else "openai"
+            source = "cloud"
             security.record_token_usage(model, input_tokens=in_tok, output_tokens=out_tok, source=source)
         except Exception:
             pass
@@ -510,7 +521,7 @@ class OpenAICompatible:
         try:
             r = self.http.get(f"{self.url}/models", headers=headers, timeout=8)
         except requests.ConnectionError:
-            raise RuntimeError("isn't running" if self.name == "ollama" else f"can't reach {urlparse(self.url).hostname}")
+            raise RuntimeError(f"can't reach {urlparse(self.url).hostname}")
         if not r.ok:
             raise http_error(r)
         return sorted(m["id"] for m in r.json().get("data", []))
@@ -737,16 +748,15 @@ def tool_act(steps, screenshot_after=True, fast=False, halt=None):
     return {"result": done, "note": "screenshot taken after the steps is attached", **sent_note}, tool_screenshot()[1]
 
 
-# the signed-in Google accounts first (skipped when there are none), then the AI Studio key; local_backends.py can put
-# others in front. Through Google accounts: Flash on low for careful looks and second tries (reading a Sudoku grid took
+# the signed-in Google accounts first (skipped when there are none), then public cloud AI Studio endpoints. Through Google accounts: Flash on low for careful looks and second tries (reading a Sudoku grid took
 # 5 s on low, 27 s on medium, and solving one in a look timed out on every level), Flash Lite for quick looks, clicks and
 # search (as accurate on test screens, 2-3x faster)
-SEARCH_MODELS = [("antigravity", "gemini-3.1-flash-lite", "minimal"), ("aistudio", "gemini-3.5-flash-lite", "minimal"), ("aistudio", "gemini-3.8-flash", "low"), ("ollama", "qwen2.5:7b", "minimal")]
+SEARCH_MODELS = [("antigravity", "gemini-3.1-flash-lite", "minimal"), ("aistudio", "gemini-3.5-flash-lite", "minimal"), ("aistudio", "gemini-3.8-flash", "low")]
 
 LOOK_MODELS = [("antigravity", "gemini-3.8-flash", "low"), ("aistudio", "gemini-3.8-flash", "low"), ("aistudio", "gemini-3.7-flash", "low"),
-               ("aistudio", "gemini-3.5-flash-lite", "minimal"), ("ollama", "qwen2.5:7b", "minimal")]
+               ("aistudio", "gemini-3.5-flash-lite", "minimal")]
 POINT_MODELS_STRONG = [("antigravity", "gemini-3.8-flash", "low"), ("aistudio", "gemini-3.8-flash", "low"), ("aistudio", "gemini-3.7-flash", "low"),
-                      ("aistudio", "gemini-3.5-flash-lite", "minimal"), ("ollama", "qwen2.5:7b", "minimal")]
+                      ("aistudio", "gemini-3.5-flash-lite", "minimal")]
 # where to click: Gemini is trained on the 0-1000 grid; the small models aim about as well, much faster
 POINT_MODELS = [("antigravity", "gemini-3.1-flash-lite", "minimal"), ("aistudio", "gemini-3.5-flash-lite", "minimal"), ("aistudio", "gemini-3.1-flash-lite", "minimal"),
                 ("aistudio", "gemini-3.8-flash", "low")]
@@ -2029,7 +2039,7 @@ def tool_revert_today():
 
 
 def tool_spending_dashboard():
-    """Per-mode model usage stats (Antigravity vs Ollama fallback) and VRAM arbitrator savings."""
+    """Per-mode cloud model usage statistics and API token totals."""
     import security
     return security.get_token_dashboard()
 
@@ -2195,7 +2205,7 @@ TOOLS.update({
                              niche={"type": "string", "description": "Business sector or keyword", "optional": True},
                              location={"type": "string", "description": "City or area", "optional": True})),
     "revert_today": (tool_revert_today, "One-command universal rollback: reverts all files edited by Jarvis today since midnight.", obj()),
-    "spending_dashboard": (tool_spending_dashboard, "Displays per-mode token usage stats (Antigravity vs Ollama fallback) and VRAM arbitrator savings.", obj()),
+    "spending_dashboard": (tool_spending_dashboard, "Displays cloud-provider model usage statistics and API token totals.", obj()),
     "jev_decide": (tool_jev_decide, "Run a System 1 rapid decision, score rubric, or binary probability check using Jev.",
                    obj(state={"type": "string", "description": "Context or text state to evaluate"},
                        questions={"type": "object", "description": "Map of question_id to question spec with type (noul, choice, score) and instructions"})),
@@ -2769,7 +2779,7 @@ def chain():
     return [entry(line) for line in store.settings()["agent_models"]]
 
 
-# what each job runs on: the "<job>_models" setting when it's set, else the built-in list (which local_backends.py may extend)
+# what each job runs on: the "<job>_models" setting when it's set, else the built-in cloud-only list
 MODEL_JOBS = {
     "agent": ("Background tasks", "Long jobs handed off with do_task: they need the most thinking."),
     "phone": ("Mobile App (Remote)", "Ultra-fast low-latency responses for the Android phone app."),
@@ -2792,7 +2802,6 @@ def models_for(job):
             ("antigravity", "gemini-3.5-flash-lite", "minimal"),
             ("antigravity", "gemini-3-flash", "minimal"),
             ("antigravity", "gemini-3.8-flash", "low"),
-            ("ollama", "qwen2.5:7b", "minimal"),
         ]
     return [entry(line) for line in store.settings()[f"{job}_models"]] or \
         {"look": LOOK_MODELS, "point": POINT_MODELS, "point_strong": POINT_MODELS_STRONG, "search": SEARCH_MODELS, "image": IMAGE_MODELS}[job]
@@ -2858,14 +2867,6 @@ class Brain:
         pointer[1] = lambda contents: self._generate(contents, entries=models_for("point_strong"))
         grounder[0] = lambda contents: self._generate(contents, entries=models_for("search"), tools=[{"googleSearch": {}}])
 
-        def warm_up():  # token + TLS connection ready before the first real question
-            if not any(self.backend(entry[0])[0] for entry in chain()):
-                return  # no key yet: nothing to warm up, and the first request says what's missing
-            try:
-                self._generate([{"role": "user", "parts": [{"text": "hi"}]}])
-            except Exception as e:
-                notify(f"Can't reach Gemini yet: {e}")
-        threading.Thread(target=warm_up, daemon=True).start()
 
     # ---- plugins
     def load_plugins(self):
@@ -3075,7 +3076,7 @@ class Brain:
             import psutil, hardware
             cpu = psutil.cpu_percent(interval=0.1)
             vram = hardware.arbitrate_vram()
-            gaming = "Gaming active (Ollama evicted)" if vram.get("gaming_active") else "Ollama ready"
+            gaming = "Gaming active" if vram.get("gaming_active") else "No game detected"
             sys_health = f"CPU {cpu}%, {gaming}"
         except Exception:
             pass
@@ -3266,25 +3267,43 @@ class Brain:
 
     def _run_tool(self, name, args):
         t0 = time.time()
-        tier = "yellow"
         try:
             import security
             tier = security.classify_tool(name, args)
-            if tier == security.RED:
-                if not args.get("confirmed") and not self.unattended:
-                    approved = security.request_hitl_approval(name, args, timeout_sec=15.0)
-                    if not approved:
-                        return {"error": f"Security Guardrail: Action '{name}' denied or timed out (15s auto-deny)."}, None
-                    args["confirmed"] = True
+        except Exception as e:
+            # Safety classification must never fail open: if the guard cannot make a decision,
+            # refuse the action instead of silently running it.
+            return {"error": f"not run: the security checks are unavailable ({str(e)[:200]}). Restart Jarvis and try again."}, None
 
-                target = args.get("path") or args.get("file") or args.get("target") or None
-                security.create_snapshot(target, description=f"Before {name}")
-            else:
-                target = args.get("path") or args.get("file") or args.get("target") or None
+        unattended = bool(getattr(self, "unattended", False))
+        if tier == security.RED:
+            if unattended and not args.get("confirmed"):
+                return {"error": "not run: this action needs the user's approval; background tasks cannot approve their own changes."}, None
+            if not args.get("confirmed") and not unattended:
+                try:
+                    approved = security.request_hitl_approval(name, args, timeout_sec=15.0)
+                except Exception as e:
+                    return {"error": f"not run: approval could not be checked ({str(e)[:200]})."}, None
+                if not approved:
+                    return {"error": f"Security Guardrail: Action '{name}' denied or timed out (15s auto-deny)."}, None
+                args["confirmed"] = True
+
+            target = args.get("path") or args.get("file") or args.get("target") or None
+            try:
                 if target and os.path.isfile(target):
+                    if not security.snapshot_file_edit(target, description=f"Before {name}"):
+                        return {"error": f"not run: could not create a safety backup before {name}."}, None
+                else:
+                    security.create_snapshot(target, description=f"Before {name}")
+            except Exception as e:
+                return {"error": f"not run: could not prepare a safety backup before {name} ({str(e)[:200]})."}, None
+        else:
+            target = args.get("path") or args.get("file") or args.get("target") or None
+            if target and os.path.isfile(target):
+                try:
                     security.snapshot_file_edit(target, description=f"Before {name}")
-        except Exception:
-            pass
+                except Exception:
+                    pass
 
         if name == "undo_last_action":
             import security
@@ -3364,7 +3383,7 @@ class Brain:
 
     def available_models(self):
         """What each backend offers, for picking models in Settings: {"backends": [{name, models, error?}], "live": [...]}.
-        Backends without a model list (some in local_backends.py) offer the models Jarvis already uses with them."""
+        Public cloud backends without a model list offer the models Jarvis already uses with them."""
         names = list(dict.fromkeys(["aistudio", *BACKENDS, *providers()]))
         known = {}
         for b, m, _ in [e for job in MODEL_JOBS if job != "image" for e in models_for(job)]:
@@ -3390,8 +3409,10 @@ class Brain:
 
     def backend(self, name):
         """The backend called `name`, made on first use for providers from Settings; (None, why) if it can't be."""
+        url = providers().get(name)
+        if name == "ollama" or (name not in BACKENDS and url and is_local(url)):
+            return None, "local AI is disabled; Jarvis only uses cloud AI providers"
         if name not in self.backends:
-            url = providers().get(name)
             if name not in BACKENDS and not url:
                 return None, "unknown backend (the Models page)"
             key = "" if name in BACKENDS else store.secret(name)
@@ -3447,35 +3468,6 @@ class Brain:
                 print(f"[brain] {backend}/{model} {time.time() - t:.1f}s skipped: {e}", flush=True)
                 why.append(f"{backend}/{model}: {str(e)[:80]}")
                 self._mark_down(entry, e, entry == entries[0])
-                # Active Multi-Engine Local Fallback Matrix:
-        # If all configured cloud entries failed or were rate-limited (HTTP 429), failover to healthy local Ollama engine
-        # Only when 3D game is not active (to preserve full 8GB VRAM)
-        try:
-            import hardware
-            if not hardware.is_gaming_active():
-                prof = hardware.profile_hardware()
-                if prof.get("ollama_online") and prof.get("installed_local_models"):
-                    local_model = prof.get("active_best_local_model", "qwen2.5:7b")
-                    local_entry = ("ollama", local_model, "minimal")
-                    if local_entry not in entries:
-                        be, problem = self.backend("ollama")
-                        if be:
-                            self.notify(f"⚡ Cloud quota rate-limit hit. Seamlessly routing to local Ollama ({local_model})...")
-                            t = time.time()
-                            parts = be.generate(contents, local_model, "minimal", **kw)
-                            try:
-                                import scrubber
-                                parts = scrubber.unscrub_inbound(parts)
-                            except Exception:
-                                pass
-                            print(f"[brain] (local_fallback_executed) ollama/{local_model} {time.time() - t:.1f}s", flush=True)
-                            count_use("ollama", local_model)
-                            return parts
-            else:
-                why.append("local_fallback skipped: 3D game active (VRAM preserved for gaming)")
-        except Exception as fb_err:
-            why.append(f"local_fallback: {fb_err}")
-
         raise RuntimeError("no model could answer (" + "; ".join(list(dict.fromkeys(why))[:4]) + "); try again in a minute or check "
                            "the Models page")
 
@@ -3753,7 +3745,4 @@ def trim(msgs, keep=80):
             break
 
 
-try:  # optional and gitignored: your own model backends and model lists (see the README)
-    __import__("local_backends")  # (it registers itself in BACKENDS)
-except ImportError:
-    pass
+# Local model extension modules are intentionally not imported: inference is cloud-only.

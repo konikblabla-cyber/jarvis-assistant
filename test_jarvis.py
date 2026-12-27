@@ -358,8 +358,9 @@ async def twice():
 first, second = asyncio.run(twice())
 assert first > 5 and second < 0.5, (first, second)
 
-# learning the user's voice: a wake-up followed by a request is kept as theirs, one dismissed in silence as not
+# learning the user's voice is opt-in: the verifier saves samples only after the user enables it
 import tempfile, os
+store.update_settings({"learn_my_voice": True})
 jarvis.WAKE_DIR = tempfile.mkdtemp()
 lrn = jarvis.VoiceLearner()
 clip = np.zeros(16000, np.int16)
@@ -367,6 +368,7 @@ lrn.woke(clip); lrn.judge(True)
 lrn.woke(clip); lrn.judge(False)
 lrn.woke(clip); lrn.pending = (lrn.pending[0] - 60, clip); lrn.judge(True)  # too long ago to tell: dropped
 assert (len(os.listdir(lrn.dirs["yes"])), len(os.listdir(lrn.dirs["no"]))) == (1, 1)
+store.update_settings({"learn_my_voice": False})
 
 # session search finds words inside conversations, not just titles
 ss = store.Sessions.__new__(store.Sessions)
@@ -499,6 +501,26 @@ try:
 except RuntimeError:
     pass
 brain.OpenAICompatible("x", "http://localhost:1234/v1", "sk-1")  # (this machine is fine)
+assert brain.is_local("http://localhost:11434")
+assert brain.is_local("http://192.168.1.25:11434/v1")
+assert brain.is_local("http://10.0.0.5:11434/v1")
+assert brain.is_local("http://[::1]:11434/v1")
+assert brain.is_local("http://host.docker.internal:11434/v1")
+assert brain.is_local("http://ollama:11434/v1")
+assert brain.is_local("http://jarvisbox.lan:11434/v1")
+assert brain.is_local("http://ai.home.arpa:11434/v1")
+assert not brain.is_local("https://api.example.com/v1")
+_real_get_for_ollama = brain.requests.get
+brain.requests.get = lambda *a, **k: (_ for _ in ()).throw(AssertionError("local Ollama was queried in cloud-only mode"))
+assert brain.ollama_models() == []
+brain.requests.get = _real_get_for_ollama
+
+# Local RAG uses deterministic hash vectors and never imports or contacts an embedding server.
+import rag
+memory_vector = rag.get_embedding("Jarvis cloud-only memory test")
+assert memory_vector.shape == (768,) and bool((memory_vector != 0).any())
+assert not hasattr(rag, "requests")
+
 b = brain.Brain.__new__(brain.Brain)
 b.backends, b.down_until = {}, {}
 assert b.backend("nosuch")[0] is None and "no API key" in b.backend("openai")[1]
@@ -521,7 +543,7 @@ parts = brain.from_openai({"choices": [{"message": {"content": "ok", "reasoning_
     {"id": "c1", "function": {"name": "remember", "arguments": '{"fact": "x"}'}}]}}]})
 assert parts == [{"text": "hmm", "thought": True}, {"text": "ok"}, {"functionCall": {"name": "remember", "args": {"fact": "x"}, "id": "c1"}}]
 
-# a local keyless server (like Ollama): tools offered, no Authorization header, tool call then answer
+# A local test HTTP server exercises the adapter; production model routing blocks local endpoints.
 seen = []
 class Fake(BaseHTTPRequestHandler):
     def do_POST(self):
@@ -535,16 +557,25 @@ class Fake(BaseHTTPRequestHandler):
         pass
 srv = HTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-store.save_custom_provider("local", f"http://127.0.0.1:{srv.server_port}/v1")
+local_url = f"http://127.0.0.1:{srv.server_port}/v1"
+store.save_custom_provider("local", local_url)
+# Exercise the OpenAI-compatible adapter in isolation; production backend routing blocks this local endpoint.
+adapter = brain.OpenAICompatible("local", local_url, "")
 b = brain.Brain.__new__(brain.Brain)
 b.backends, b.down_until, b.contents, b.cancel, b.plugins, b.app_tools, b.notify = {}, {}, [], threading.Event(), {}, {}, print
 b.ask_lock, b.remote = threading.Lock(), False
+production_backend = b.backend
+b.backend = lambda name: (adapter, "") if name == "local" else production_backend(name)
 brain.chain = lambda: [("local", "tiny-model", "low")]
 assert b.ask("any reminders?") == "You have no reminders."
 assert seen[0][0] is None and any(t["function"]["name"] == "list_reminders" for t in seen[0][1]["tools"])
 last = seen[1][1]["messages"][-1]
 assert last["role"] == "tool" and last["tool_call_id"] == "t1" and '"reminders"' in last["content"], seen[1][1]["messages"][-3:]
 srv.shutdown()
+blocked_local = brain.Brain.__new__(brain.Brain)
+blocked_local.backends = {}
+assert blocked_local.backend("local")[0] is None  # local inference is blocked, even for custom providers
+store.save_custom_provider("local", "")
 
 # the voice session's whole config builds (tool schemas included), with the name the user asked for
 from google import genai
@@ -968,6 +999,30 @@ live._go = lambda coro: asked_voice.append(coro) or coro.close()
 live.stopped, live.mic, cancelled = True, False, threading.Event()
 cancelled.set()
 assert live.ask_from_task("Which Sam?", cancelled) is None and asked_voice == [] and live.stopped and not live.mic
+
+# Cloud-only and privacy-sensitive features are off by default.
+assert store.DEFAULT_SETTINGS["language"] == "pl-PL"
+assert "allow_local_models" not in store.DEFAULT_SETTINGS
+assert store.DEFAULT_SETTINGS["clipboard_monitoring"] is False and store.DEFAULT_SETTINGS["screen_rewind"] is False
+assert store.DEFAULT_SETTINGS["keep_awake_when_away"] is False and store.DEFAULT_SETTINGS["learn_my_voice"] is False
+
+# Risk classification must identify web submissions and common PowerShell file mutations.
+import security
+assert security.classify_tool("browser_click", {}) == security.RED
+assert security.classify_tool("run_command", {"command": "Set-Content notes.txt secret"}) == security.RED
+assert security.classify_tool("launch", {"command": r"C:\Users\Admin\Downloads\unknown.exe"}) == security.RED
+assert security.classify_tool("launch", {"command": "opera"}) != security.RED
+assert security.classify_tool("act", {"steps": [{"type": "Send this"} , {"keys": "Return"}]}) == security.RED
+assert security.classify_tool("act", {"steps": [{"expect": "inbox is open"}]}) != security.RED
+assert security.classify_tool("undo_last_action", {}) == security.RED
+assert security.classify_tool("goal_list", {}) == security.GREEN
+assert security.classify_tool("unregistered_tool", {}) == security.RED
+_real_classify = security.classify_tool
+security.classify_tool = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("simulated guard failure"))
+_guard = brain.Brain.__new__(brain.Brain)
+_guard_result = _guard._run_tool("run_command", {"command": "echo safe"})
+assert "security checks are unavailable" in _guard_result[0]["error"]
+security.classify_tool = _real_classify
 
 # risky commands wait for a yes (unless the safety setting is off); ordinary ones just run
 assert brain.risky_command("rm -rf ~/old") and brain.risky_command("echo hi > notes.txt") and brain.risky_command("ls; sudo reboot")

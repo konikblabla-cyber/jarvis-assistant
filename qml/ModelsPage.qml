@@ -151,7 +151,7 @@ ScrollPage {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 64
                         spacing: 12
-                        StatusDot { status: modelData.local ? (page.info.ollama === null ? "off" : page.info.ollama.length ? "ok" : "working")
+                        StatusDot { status: modelData.blocked ? "off" : modelData.local ? (page.info.ollama === null ? "off" : page.info.ollama.length ? "ok" : "working")
                                                             : (modelData.key ? "ok" : "off") }
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -170,7 +170,7 @@ ScrollPage {
                         }
                         Txt { kind: "small"; visible: !!modelData.local; Layout.preferredWidth: 320; horizontalAlignment: Text.AlignRight
                               color: page.info.ollama && page.info.ollama.length ? Theme.text2 : Theme.text3; elide: Text.ElideRight; wrapMode: Text.NoWrap
-                              text: page.info.ollama === null ? "Ollama isn't running" : (page.info.ollama.length ? page.info.ollama.join(", ") : "No models downloaded yet") }
+                              text: modelData.blocked ? "Blocked: local AI is disabled" : page.info.ollama === null ? "Ollama isn't running" : (page.info.ollama.length ? page.info.ollama.join(", ") : "No models downloaded yet") }
                         IconButton { visible: !!modelData.custom; symbol: "trash"; color: Theme.text3; tip: "Remove this provider"; Layout.rightMargin: -8
                                      onClicked: Api.post(`/api/providers/${modelData.name}/delete`, {}, d => { page.info = d; page.lookUp() }) }
                     }
@@ -178,6 +178,7 @@ ScrollPage {
             }
             Divider {}
         }
+        Txt { kind: "small"; text: "Only public cloud services are supported. Localhost, private-network and local AI model servers are blocked."; Layout.fillWidth: true }
         Txt { kind: "label"; text: "More providers"; Layout.topMargin: 4 }
         Flow {
             Layout.fillWidth: true
@@ -194,7 +195,7 @@ ScrollPage {
             visible: page.custom
             spacing: 12
             Field { id: pname; Layout.preferredWidth: 180; placeholderText: "name" }
-            Field { id: purl; Layout.fillWidth: true; placeholderText: "https://host/v1 (any OpenAI-compatible service)" }
+            Field { id: purl; Layout.fillWidth: true; placeholderText: "https://api.example.com/v1 (public cloud only)" }
             Pill { text: "Add"; symbol: "plus"; implicitHeight: 44; enabled: pname.text && purl.text; kind: enabled ? "primary" : ""
                    onClicked: Api.post("/api/providers", { name: pname.text, url: purl.text }, d => { page.info = d; pname.text = purl.text = ""; page.custom = false; page.lookUp() }) }
         }

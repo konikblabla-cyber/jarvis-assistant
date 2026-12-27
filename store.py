@@ -1,5 +1,5 @@
 """Jarvis's saved state: settings, plugins (MCP servers) and conversation sessions."""
-import json, os, sys, threading, time, uuid
+import json, os, shutil, sys, threading, time, uuid
 
 import system
 
@@ -17,7 +17,7 @@ LANGUAGES = {"en-US": "English", "en-GB": "English (UK)", "ar-XA": "Arabic", "fr
 
 DEFAULT_SETTINGS = {
     "voice": "Charon",
-    "language": "en-US",           # what Jarvis speaks and expects to hear (store.LANGUAGES)
+    "language": "pl-PL",           # what Jarvis speaks and expects to hear (store.LANGUAGES)
     "text_size": 1.0,              # the window's text, 0.9-1.5 times the normal size
     "personality": "jarvis",       # how it talks: jarvis (British, dry wit), friendly or brief
     "live_model": "gemini-3.8-live",
@@ -38,7 +38,9 @@ DEFAULT_SETTINGS = {
     "checks_every": 60,            # minutes between those checks (each one is a few agent requests)
     "checks_notify": True,         # announce check findings unprompted (when false, findings stay quiet until asked)
     "echo_cancel": False,          # PipeWire echo cancelling (Linux): talk over Jarvis on speakers (experimental)
-    "learn_my_voice": True,        # learn from real wake-ups to ignore things that aren't you saying "Hey Jarvis"
+    "clipboard_monitoring": False, # never collect copied text unless the user enables it
+    "screen_rewind": False,        # never sample screen text in the background unless enabled
+    "learn_my_voice": False,        # learn from real wake-ups to ignore things that aren't you saying "Hey Jarvis"
     "safety": "ask",               # ask: risky commands and account changes wait for your yes; full: Jarvis just does them
     "setup_done": False,           # the first-run setup has been gone through (or skipped)
     "jarvis_mode": "default",      # "default" or "game_designer"
@@ -47,7 +49,7 @@ DEFAULT_SETTINGS = {
     "anticipation_meeting_lead_min": 20,  # minutes before a meeting to warn if doc is not open
     "anticipation_urgent_emails": True,   # proactive heads-up on unread urgent emails
     "lock_on_away": False,         # lock PC when leaving home geofence (False keeps PC active for remote phone access)
-    "keep_awake_when_away": True,  # prevents Windows sleep when away so phone can connect anytime
+    "keep_awake_when_away": False, # keep the PC asleep normally when the phone is away
     # "backend model thinking-level", tried top to bottom; busy or rate-limited ones are skipped
 
     # the same for the other jobs (see brain.MODEL_JOBS); empty = Jarvis's built-in choice
@@ -57,15 +59,12 @@ DEFAULT_SETTINGS = {
         "antigravity gemini-2.5-flash-thinking high",
         "antigravity gemini-3.8-flash high",
         "antigravity gemini-2.5-pro high",
-        "ollama qwen2.5:72b minimal",
-        "ollama qwen2.5:7b minimal",
     ],
     "phone_models": [
         "antigravity gemini-3.5-flash-lite minimal",
         "antigravity gemini-3-flash minimal",
         "antigravity gemini-3.8-flash low",
         "aistudio gemini-3.5-flash-lite minimal",
-        "ollama qwen2.5:7b minimal",
     ],
     "typesafe_api_key": "",        # TypeSafe AI Jev key for 70ms System 1 decisions
     "look_models": [], "point_models": [], "point_strong_models": [], "search_models": [], "image_models": [],
@@ -75,8 +74,6 @@ DEFAULT_SETTINGS = {
         "aistudio gemini-3.7-flash low",
         "aistudio gemini-3.5-flash-lite minimal",
         "aistudio gemini-3.1-flash-lite minimal",
-        "ollama qwen2.5:7b minimal",
-        "ollama qwen3.5:latest minimal",
     ],
 }
 
@@ -90,7 +87,7 @@ _lock = threading.RLock()
 
 def read_json(path, default):
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return default
@@ -269,7 +266,7 @@ ROUTINES_FILE = os.path.join(DATA, "routines.json")
 DEFAULT_ROUTINES = {
     "start my morning": "launch daily apps, queue morning playlist on Spotify, and read the morning briefing with calendar, Classroom deadlines, overnight trend scout hits, lead radar results, and system health",
     "study mode": "close distractions, set a 50-minute focus timer, and open notes",
-    "game mode": "evict Ollama from VRAM for maximum GPU performance and enable whisper-follow mode"
+    "game mode": "close distractions, use low-latency voice mode, and keep all AI inference in the cloud; do not start local models"
 }
 
 

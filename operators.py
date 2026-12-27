@@ -101,7 +101,7 @@ def _action_system_watchdog() -> str:
     import hardware
     vram_status = hardware.arbitrate_vram()
     if vram_status.get("gaming_active"):
-        alerts.append("Gaming/3D workload active: Ollama evicted from VRAM for max GPU performance")
+        alerts.append("Gaming/3D workload active: Jarvis remains cloud-only; no local LLM uses VRAM")
 
     msg = f"Watchdog OK: CPU {cpu}%, RAM {ram.percent}%, Disk {disk.percent}%."
     if alerts:

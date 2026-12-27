@@ -68,6 +68,15 @@ app with a notch at the top of the screen and a native dashboard window.
 - **Plugins**: add any [MCP](https://modelcontextprotocol.io) server, by URL or as a local command, and Jarvis gains
   its tools.
 
+### Privacy and compute
+- AI reasoning and conversation run through configured cloud providers. The PC handles microphone capture, lightweight
+  wake-word detection, the interface and approved Windows actions; no local language model is loaded.
+- **Clipboard history** and **Screen Rewind** are off by default. Enable them only in Settings; copied text and OCR text
+  are stored locally. Short microphone clips for wake-word learning are also off unless you enable *Learn my voice*.
+- **Keep PC awake when my phone is away** is off by default, so the phone geofence does not prevent normal sleep.
+- When the cloud provider refuses a request or its quota is exhausted, Jarvis stops and reports the error. It will not
+  switch to Ollama or another local model automatically.
+
 ### On your phone
 - **The Jarvis app** (Android, in `android/`): reaches your PC from anywhere through your own private relay, a tiny
   Cloudflare Worker in `relay/` on your free Cloudflare account (`npx wrangler login`, then `npx wrangler deploy` in that
@@ -99,7 +108,7 @@ page instead of the env file below.
 ### Windows
 
 ```powershell
-git clone https://github.com/Qssaf/jarvis-assistant
+git clone https://github.com/konikblabla-cyber/jarvis-assistant
 cd jarvis-assistant
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 notepad $env:APPDATA\Jarvis\env      # write: GEMINI_API_KEY=your-key
@@ -112,7 +121,7 @@ Then start **Jarvis** from the Start Menu and say *"Hey Jarvis"*.
 Install [`uv`](https://docs.astral.sh/uv/), then:
 
 ```bash
-git clone https://github.com/Qssaf/jarvis-assistant && cd jarvis-assistant
+git clone https://github.com/konikblabla-cyber/jarvis-assistant && cd jarvis-assistant
 ./install.sh
 echo 'GEMINI_API_KEY=your-key' > ~/.config/jarvis/env && chmod 600 ~/.config/jarvis/env
 ```
@@ -183,24 +192,10 @@ Antigravity's sign-in details: install the [opencode-antigravity-auth](https://w
 plugin (`npm i -g opencode-antigravity-auth`) and Jarvis reads them from it, or put `ANTIGRAVITY_CLIENT_ID` and
 `ANTIGRAVITY_CLIENT_SECRET` in the env file.
 
-**Local models with [Ollama](https://ollama.com)**: install it, `ollama pull qwen3:8b` (pick a model that supports
-tools), then pick it under **ollama** in the agent models. No key is needed; set `OLLAMA_HOST` if it runs elsewhere.
-
-**Your own backends in code**: create `local_backends.py` next to `jarvis.py` (it's gitignored) to add another model provider.
-It's imported at startup and can register itself:
-
-```python
-import brain
-
-class MyBackend:
-    def generate(self, contents, model, thinking, tools=None, system=None, **options):
-        ...  # return the reply's parts in Gemini's format
-
-brain.BACKENDS["mine"] = MyBackend
-brain.LOOK_MODELS.insert(0, ("mine", "some-model", "low"))
-```
-
-Then write `mine some-model low` in **Settings → Agent models**.
+**Cloud-only AI**: Jarvis uses configured public cloud providers. Local Ollama, localhost, private-network model servers
+and user-supplied local backend modules are not loaded or supported. No local language model runs on your CPU or GPU.
+When cloud models cannot answer (including after a quota limit), Jarvis reports the error and stops; there is no local
+inference fallback.
 
 ## Privacy and security
 The full picture is in [PRIVACY.md](PRIVACY.md); contributing: [CONTRIBUTING.md](CONTRIBUTING.md).

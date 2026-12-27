@@ -574,15 +574,46 @@ def program_exists(command):
 
 
 def launch(command, env=None):
-    """Start an app without waiting for it."""
-    if IS_WINDOWS:
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        subprocess.Popen(f'start "" {command}', shell=True, creationflags=flags, env=env,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    else:
-        subprocess.Popen(["bash", "-lc", command], start_new_session=True, env=env, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    """Start an app without invoking a command interpreter."""
+    import shlex
 
+    command = str(command or "").strip()
+    if not command:
+        raise ValueError("no application or command was specified")
+    args = shlex.split(command, posix=not IS_WINDOWS)
+    if not args:
+        raise ValueError("no application or command was specified")
+
+    if IS_WINDOWS:
+        # Windows resolves registered apps (including Opera) through ShellExecute.
+        executable = args[0]
+        if len(executable) >= 2 and executable[0] == executable[-1] and executable[0] in ("'", '"'):
+            executable = executable[1:-1]
+        basename = os.path.basename(executable).lower()
+        blocked = {
+            "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe",
+            "bash", "sh", "wscript", "wscript.exe", "cscript", "cscript.exe",
+            "mshta", "mshta.exe", "rundll32", "rundll32.exe", "regsvr32", "regsvr32.exe",
+            "python", "python.exe", "python3", "python3.exe", "pythonw", "pythonw.exe",
+            "node", "node.exe", "deno", "deno.exe", "bun", "bun.exe",
+            "ruby", "ruby.exe", "perl", "perl.exe", "php", "php.exe",
+            "java", "java.exe", "javaw", "javaw.exe",
+            "msiexec", "msiexec.exe", "reg", "reg.exe", "schtasks", "schtasks.exe",
+            "sc", "sc.exe", "wmic", "wmic.exe", "certutil", "certutil.exe",
+            "bitsadmin", "bitsadmin.exe",
+        }
+        script_extensions = {".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta"}
+        if basename in blocked or os.path.splitext(basename)[1] in script_extensions:
+            raise ValueError("command interpreters and scripts must be run through the separately protected Run Command action")
+        parameters = [
+            arg[1:-1] if len(arg) >= 2 and arg[0] == arg[-1] and arg[0] in ("'", '"') else arg
+            for arg in args[1:]
+        ]
+        os.startfile(executable, arguments=subprocess.list2cmdline(parameters), cwd=os.getcwd())
+    else:
+        # shell=False prevents model-generated strings from being interpreted as shell commands.
+        subprocess.Popen(args, start_new_session=True, env=env, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def open_target(target):
     """Open a web address or file with the default app."""

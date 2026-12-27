@@ -77,10 +77,12 @@ def get_active_thread_context() -> dict:
 
     clipboard_snippet = ""
     try:
-        import clipboard_daemon
-        entries = clipboard_daemon.list_clipboard_history(limit=1)
-        if entries:
-            clipboard_snippet = entries[0]["text"][:160]
+        import store
+        if store.settings().get("clipboard_monitoring", False):
+            import clipboard_daemon
+            entries = clipboard_daemon.list_clipboard_history(limit=1)
+            if entries:
+                clipboard_snippet = entries[0]["text"][:160]
     except Exception:
         pass
 
@@ -334,9 +336,12 @@ class PhoneLink:
                     print(f"[phone] clipboard_push failed: {e}", flush=True)
             return await self._send(c, {"op": "clipboard_ack"})
         elif op == "clipboard_pull":
-            import clipboard_daemon
-            entries = clipboard_daemon.list_clipboard_history(limit=1)
-            text = entries[0]["text"] if entries else ""
+            if store.settings().get("clipboard_monitoring", False):
+                import clipboard_daemon
+                entries = clipboard_daemon.list_clipboard_history(limit=1)
+                text = entries[0]["text"] if entries else ""
+            else:
+                text = ""
             return await self._send(c, {"op": "clipboard_sync", "text": text})
         elif op == "continue_session":
             curr = self.brain.sessions.current if hasattr(self.brain, "sessions") else {}

@@ -58,19 +58,53 @@ TOOL_TIERS = {
     "notes": YELLOW,
     "media": YELLOW,
     "manage_operators": YELLOW,
+    "launch": YELLOW,
+    "act": YELLOW,
+    "click": YELLOW,
+    "type_text": YELLOW,
+    "press_keys": YELLOW,
+    "open_url": YELLOW,
+    "browser_launch": YELLOW,
+    "browser_list_tabs": GREEN,
+    "browser_get_dom": GREEN,
+    "browser_navigate": YELLOW,
+    "browser_click": RED,
+    "browser_fill": YELLOW,
+    "spawn_subagent": YELLOW,
+    "goal_dispatch_worker": YELLOW,
+    "cancel_subagent": YELLOW,
+    "goal_create": YELLOW,
+    "goal_update_step": YELLOW,
+    "goal_list": GREEN,
+    "list_subagents": GREEN,
+    "list_camera_scans": GREEN,
+    "analyze_camera_scan": GREEN,
+    "speak_offline": YELLOW,
+    "clipboard_history": GREEN,
+    "clipboard_transform": YELLOW,
+    "search_screen_rewind": GREEN,
+    "graph_remember": YELLOW,
+    "graph_query": GREEN,
+    "ui_controls": GREEN,
+    "read_webpage": GREEN,
+    "undo_last_action": RED,
+    "lead_hunter_scan": GREEN,
+    "lead_hunter_audit": GREEN,
     # Red
     "run_command": RED,
     "close_window": RED,
     "write_file": RED,
     "edit_file": RED,
     "delete_file": RED,
+    "build_and_heal": RED,
 }
 
 # Red command keywords for shell commands
 DESTRUCTIVE_COMMAND_PATTERNS = re.compile(
-    r"\b(rm|del|rmdir|Remove-Item|format|Stop-Process|taskkill|drop\s+database|drop\s+table|"
-    r"git\s+reset|git\s+clean|git\s+push\s+--force|shutdown|reboot|Set-ExecutionPolicy|reg\s+add|"
-    r"Invoke-WebRequest|curl|wget|chmod\s+777|dd\s+if=)\b",
+    r"\b(rm|del|rmdir|Remove-Item|Move-Item|Copy-Item|Set-Content|Add-Content|Clear-Content|Out-File|"
+    r"Format-Volume|Clear-Disk|Stop-Process|Stop-Computer|Restart-Computer|taskkill|drop\s+database|drop\s+table|"
+    r"git\s+reset|git\s+clean|git\s+push\s+--force|shutdown|reboot|Set-ExecutionPolicy|reg\s+(add|delete)|"
+    r"Invoke-Expression|iex|Invoke-WebRequest|curl|wget|chmod\s+777|dd\s+if=)\b",
     re.I
 )
 
@@ -84,16 +118,34 @@ _snapshots = []  # list of dicts: {"id", "timestamp", "type": "git"|"file", "tar
 
 def classify_tool(tool_name: str, args: dict) -> str:
     """Classifies a tool execution into Green, Yellow, or Red using Jev System 1 risk assessment."""
-    tier = TOOL_TIERS.get(tool_name, YELLOW)
+    tier = TOOL_TIERS.get(tool_name, RED)
+    if tool_name == "launch":
+        command = str(args.get("command", "") or args.get("app", "") or "").strip()
+        executable = command.split()[0].removeprefix('"').removeprefix("'") if command else ""
+        if (len(executable) >= 3 and executable[1:3] in (":\\", ":/")) or executable.startswith("\\\\"):
+            return RED  # launching an arbitrary executable by full path needs explicit approval
     if tool_name == "run_command":
         cmd = args.get("command", "") or args.get("cmd", "") or args.get("CommandLine", "") or ""
+        if DESTRUCTIVE_COMMAND_PATTERNS.search(str(cmd)):
+            return RED
         try:
             import jev
             risk = jev.assess_command_risk(cmd)
             return risk.get("tier", RED)
         except Exception:
             return RED
-    if tool_name in ("write_file", "edit_file", "delete_file"):
+    if tool_name == "act":
+        steps = args.get("steps") or []
+        # A multi-step UI action can send messages, submit forms, or modify files.
+        # Read-only waits/expectations remain low-friction; actual interaction needs approval.
+        mutating_steps = {"click", "click_on", "button", "type", "set_text", "keys", "press", "close"}
+        if any(isinstance(step, dict) and any(key in step for key in mutating_steps) for step in steps):
+            return RED
+    if tool_name == "browser_fill" and args.get("submit"):
+        return RED
+    if tool_name == "test_spigot_plugin":
+        return GREEN if args.get("action") in ("list", "status", "inspect", "test") else RED
+    if tool_name in ("write_file", "edit_file", "delete_file", "build_and_heal", "browser_click"):
         return RED
     return tier
 
@@ -508,7 +560,7 @@ def record_token_usage(model: str, input_tokens: int = 0, output_tokens: int = 0
 
 
 def get_token_dashboard() -> dict:
-    """Returns token usage, model tier distribution, and VRAM savings."""
+    """Returns cloud token usage; legacy local-model counters are retained for older saved statistics."""
     data = {"total_requests": 0, "antigravity_tokens": 0, "ollama_tokens": 0, "estimated_savings_usd": 0.0, "vram_arbitrations": 0, "models": {}}
     if os.path.exists(TOKEN_STATS_FILE):
         try:
@@ -520,10 +572,10 @@ def get_token_dashboard() -> dict:
     report_lines = [
         "💳 **Jarvis Model Usage & Spending Dashboard**",
         f"- ⚡ **Total AI Requests**: {data.get('total_requests', 0)}",
-        f"- ☁️ **Antigravity Tokens (Zero-Cost Pro)**: {data.get('antigravity_tokens', 0):,}",
-        f"- 🖥️ **Ollama Local Fallback Tokens**: {data.get('ollama_tokens', 0):,}",
-        f"- 💰 **Estimated API Dollars Saved**: ${data.get('estimated_savings_usd', 0.0):.2f}",
-        f"- 🎮 **VRAM Arbitrator Evictions**: {data.get('vram_arbitrations', 0)} times (saved GPU memory for gaming)\n",
+        f"- ☁️ **Cloud provider tokens**: {data.get('antigravity_tokens', 0):,}",
+        f"- 🖥️ **Historic local-model tokens (disabled)**: {data.get('ollama_tokens', 0):,}",
+        f"- 💰 **Approximate token equivalent value**: ${data.get('estimated_savings_usd', 0.0):.2f}",
+        "- 🎮 **Local model VRAM management**: disabled; AI inference stays in the cloud\n",
         "**Per-Model Breakdown:**"
     ]
     for m_name, stats in data.get("models", {}).items():

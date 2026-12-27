@@ -1,6 +1,6 @@
 """Jarvis Hybrid RAG Memory Subsystem.
-Combines SQLite FTS5 (BM25 keyword search) + Dense Vector Embeddings with Reciprocal Rank Fusion (RRF).
-Indexes local GDDs, Minecraft codebases, notes, and documentation for autonomous context injection.
+Combines SQLite FTS5 (BM25 keyword search) and deterministic hash vectors with Reciprocal Rank Fusion (RRF).
+No local embedding model or Ollama server is started or queried.
 """
 import glob
 import hashlib
@@ -14,13 +14,10 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
-import requests
 
 import system
 
 DB_PATH = os.path.join(system.DATA, "memory.db")
-OLLAMA_HOST = (os.environ.get("OLLAMA_HOST") or "http://127.0.0.1:11434").rstrip("/")
-EMBED_MODEL = "nomic-embed-text"
 _lock = threading.Lock()
 
 
@@ -80,21 +77,7 @@ def _hash_vector(text: str, dim: int = 768) -> np.ndarray:
 
 
 def get_embedding(text: str) -> np.ndarray:
-    """Generates embedding via Ollama nomic-embed-text, or falls back to hash vectorizer."""
-    try:
-        url = f"{OLLAMA_HOST}/api/embeddings"
-        res = requests.post(url, json={"model": EMBED_MODEL, "prompt": text}, timeout=3)
-        if res.ok:
-            data = res.json()
-            emb = data.get("embedding")
-            if emb:
-                arr = np.array(emb, dtype=np.float32)
-                norm = np.linalg.norm(arr)
-                if norm > 1e-6:
-                    arr /= norm
-                return arr
-    except Exception:
-        pass
+    """Create a lightweight deterministic hash vector; never contacts or starts a local model server."""
     return _hash_vector(text)
 
 
