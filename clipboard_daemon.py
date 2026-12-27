@@ -181,20 +181,26 @@ class ClipboardDaemon:
         self.emitter = emitter or (lambda e, **d: None)
         self.running = False
         self._thread: Optional[threading.Thread] = None
+        self._generation = 0
+        self._stop_event = threading.Event()
 
     def start(self):
         if self.running:
             return
         self.running = True
+        self._generation += 1
+        generation = self._generation
+        self._stop_event.clear()
 
         def _loop():
             import win32clipboard
             import win32con
 
             last_text = ""
-            while self.running:
+            while self.running and generation == self._generation:
                 try:
-                    time.sleep(0.5)
+                    if self._stop_event.wait(0.5) or generation != self._generation:
+                        break
                     text = ""
                     try:
                         win32clipboard.OpenClipboard()
@@ -243,6 +249,11 @@ class ClipboardDaemon:
 
     def stop(self):
         self.running = False
+        self._generation += 1
+        self._stop_event.set()
+        thread = self._thread
+        if thread and thread is not threading.current_thread():
+            thread.join(timeout=2.0)
 
 
 _daemon_instance: Optional[ClipboardDaemon] = None
