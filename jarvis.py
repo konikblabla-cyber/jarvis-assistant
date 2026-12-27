@@ -1308,13 +1308,17 @@ class VoiceLearner:
 
     def judge(self, real):
         if self.pending and time.time() - self.pending[0] < 15:
-            self._save("yes" if real else "no", self.pending[1])
+            if store.settings().get("learn_my_voice", False):
+                self._save("yes" if real else "no", self.pending[1])
         self.pending = None
 
     def other_speech(self, audio):
         self._save("no", audio)
 
     def _save(self, kind, audio):
+        # Keep microphone recordings off by default; only save short clips after an explicit opt-in.
+        if not store.settings().get("learn_my_voice", False):
+            return
         if len(os.listdir(self.dirs[kind])) >= 120:  # enough: each retrain reads every clip, minutes of CPU mid-conversation
             return
         import wave
@@ -1604,6 +1608,35 @@ def api_get(path, brain):
 live_ref = [None]  # the running Live, for the Health page
 remote_ref = [None]  # the Telegram link, for Settings
 phone_ref = [None]  # the Jarvis phone app's link through the relay, for Settings
+clipboard_monitor_ref = [None]
+screen_rewind_ref = [None]
+
+
+def sync_optional_monitors(cfg):
+    """Start/stop privacy-sensitive background collectors when their Settings switches change."""
+    if system.IS_WINDOWS and cfg.get("clipboard_monitoring", False):
+        try:
+            import clipboard_daemon
+            if clipboard_monitor_ref[0] is None:
+                clipboard_monitor_ref[0] = clipboard_daemon.get_clipboard_daemon(emitter=emit)
+            clipboard_monitor_ref[0].start()
+        except Exception as e:
+            emit("log", who="system", text=f"Clipboard history did not start: {e}")
+    elif clipboard_monitor_ref[0] is not None:
+        clipboard_monitor_ref[0].stop()
+        clipboard_monitor_ref[0] = None
+
+    if cfg.get("screen_rewind", False):
+        try:
+            import screen_rewind
+            if screen_rewind_ref[0] is None:
+                screen_rewind_ref[0] = screen_rewind.get_rewind_sampler()
+            screen_rewind_ref[0].start()
+        except Exception as e:
+            emit("log", who="system", text=f"Screen Rewind did not start: {e}")
+    elif screen_rewind_ref[0] is not None:
+        screen_rewind_ref[0].stop()
+        screen_rewind_ref[0] = None
 
 
 def health(live, brain):
@@ -1972,6 +2005,7 @@ def api_post(path, data, live, brain):
     elif path == "/api/settings":
         new = store.update_settings(data)
         store.sync_autostart(new["start_at_login"])
+        sync_optional_monitors(new)
         return {"settings": new}
     elif m := re.fullmatch(r"/api/keys/(\w+)", path):
         import brain as brain_mod
@@ -2389,30 +2423,47 @@ def serve_app(live, brain):
             self.wfile.write(body)
 
         def _ours(self):
-            # only Jarvis itself may use the API: a known Host (no DNS rebinding) and the secret token
+            # Local-only host plus a per-process secret; accept standard Bearer auth for OpenAI-compatible clients.
             if self.headers.get("Host") not in hosts:
                 return False
-            return secrets.compare_digest(self.headers.get("X-Jarvis-Token", ""), TOKEN)
+            token = self.headers.get("X-Jarvis-Token", "")
+            if not token:
+                auth = self.headers.get("Authorization", "")
+                token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            return secrets.compare_digest(token, TOKEN)
 
-        def do_OPTIONS(self):  # browsers ask before Photopea or external tools fetch
+        def _v1_cors(self):
+            origin = self.headers.get("Origin", "")
+            allowed = {f"http://127.0.0.1:{HUD_PORT}", f"http://localhost:{HUD_PORT}"}
+            return {"Access-Control-Allow-Origin": origin, "Vary": "Origin"} if origin in allowed else {"Vary": "Origin"}
+
+        def do_OPTIONS(self):  # only the local Jarvis UI may preflight the OpenAI-compatible API
             p = urlparse(self.path).path
             if p.startswith("/files/"):
                 return self._send(204, headers=FILE_CORS)
             if p.startswith("/v1/"):
-                return self._send(204, headers={"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "*"})
+                origin = self.headers.get("Origin", "")
+                allowed = {f"http://127.0.0.1:{HUD_PORT}", f"http://localhost:{HUD_PORT}"}
+                if self.headers.get("Host") in hosts and origin in allowed:
+                    return self._send(204, headers={
+                        **self._v1_cors(),
+                        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+                        "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Jarvis-Token",
+                    })
+                return self._send(403, {"error": "forbidden"})
             self._send(403, {"error": "forbidden"})
 
         def do_GET(self):
             path = urlparse(self.path).path
             if path.startswith("/v1/"):
+                if not self._ours():
+                    return self._send(403, {"error": "forbidden"})
                 if path == "/v1/models":
                     models_list = [
                         {"id": "jarvis-agent", "object": "model", "created": int(time.time()), "owned_by": "jarvis"},
-                        {"id": "qwen2.5:7b", "object": "model", "created": int(time.time()), "owned_by": "ollama"},
-                        {"id": "gemini-3.8-flash", "object": "model", "created": int(time.time()), "owned_by": "google"},
-                        {"id": "nomic-embed-text", "object": "model", "created": int(time.time()), "owned_by": "ollama"}
+                        {"id": "gemini-3.8-flash", "object": "model", "created": int(time.time()), "owned_by": "google"}
                     ]
-                    return self._send(200, {"object": "list", "data": models_list}, headers={"Access-Control-Allow-Origin": "*"})
+                    return self._send(200, {"object": "list", "data": models_list}, headers=self._v1_cors())
                 return self._send(404, {"error": "not found"})
             if m := re.fullmatch(r"/files/(\w+)/[^/]*", path):  # files handed to Photopea (unguessable link)
                 file = brain_mod.shared_files.get(m[1])
@@ -2432,6 +2483,8 @@ def serve_app(live, brain):
         def do_POST(self):
             path = urlparse(self.path).path
             if path.startswith("/v1/"):
+                if not self._ours():
+                    return self._send(403, {"error": "forbidden"})
                 if path == "/v1/chat/completions":
                     try:
                         req_len = int(self.headers.get("Content-Length", 0))
@@ -2471,13 +2524,17 @@ def serve_app(live, brain):
                                     "total_tokens": max(2, (len(prompt) + len(reply)) // 4)
                                 }
                             }
-                            return self._send(200, resp, headers={"Access-Control-Allow-Origin": "*"})
+                            return self._send(200, resp, headers=self._v1_cors())
                         else:
                             self.send_response(200)
                             self.send_header("Content-Type", "text/event-stream")
                             self.send_header("Cache-Control", "no-cache")
                             self.send_header("Connection", "close")
-                            self.send_header("Access-Control-Allow-Origin", "*")
+                            self.send_header("Vary", "Origin")
+                            origin = self.headers.get("Origin", "")
+                            cors = self._v1_cors()
+                            if cors.get("Access-Control-Allow-Origin"):
+                                self.send_header("Access-Control-Allow-Origin", cors["Access-Control-Allow-Origin"])
                             self.end_headers()
 
                             cmpl_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
@@ -2998,19 +3055,8 @@ def main():
     phone_ref[0] = phone.PhoneLink(brain, notify=lambda text: emit("log", who="system", text=text), emitter=emit)
     background(phone_ref[0].run, restart=True)
     try:
-        import clipboard_daemon
-        clipboard_daemon.get_clipboard_daemon(emitter=emit).start()
-        import screen_rewind
-        screen_rewind.get_rewind_sampler().start()
-        def vram_arbitrator_loop():
-            import hardware
-            while True:
-                try:
-                    hardware.arbitrate_vram()
-                except Exception:
-                    pass
-                time.sleep(20)
-        background(vram_arbitrator_loop, restart=True)
+        # Screen and clipboard collection are privacy-sensitive; only run when explicitly enabled in Settings.
+        sync_optional_monitors(store.settings())
         import anticipation
         anticipation_engine = anticipation.get_anticipation_engine(brain=brain, live=live, emitter=emit)
         anticipation_engine.start()
