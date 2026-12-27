@@ -1,4 +1,4 @@
-"""Jarvis Hardware Auto-Profiler: detects CPU, RAM, GPU/VRAM and configures optimal LLM inference tiers."""
+"""Lightweight hardware diagnostics; all language-model inference runs in the cloud."""
 import json
 import os
 import platform
@@ -120,26 +120,16 @@ def _detect_gpu():
 
 
 def get_local_models():
-    """Queries running local Ollama engine for installed models."""
-    import urllib.request
-    ollama_host = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
-    if "://" not in ollama_host:
-        ollama_host = "http://" + ollama_host
-    try:
-        req = urllib.request.Request(f"{ollama_host}/api/tags", headers={"User-Agent": "Jarvis-HardwareProfiler"})
-        with urllib.request.urlopen(req, timeout=2) as resp:
-            data = json.loads(resp.read().decode())
-            return [m["name"] for m in data.get("models", [])]
-    except Exception:
-        return []
+    """Local language-model discovery is intentionally disabled; Jarvis uses cloud AI only."""
+    return []
 
 
 def profile_hardware():
-    """Full hardware audit and LLM tier sizing."""
+    """Full hardware audit; AI inference runs in the cloud, not on this hardware."""
     cpu = get_cpu_info()
     ram = get_ram_info()
     gpu = get_gpu_info()
-    models = get_local_models() if store and store.settings().get("allow_local_models", False) else []
+    models = []  # Jarvis never queries local language-model servers
     vram_mb = gpu.get("vram_total_mb", 0)
 
     # Compute recommendations
@@ -192,7 +182,7 @@ def profile_hardware():
 def print_audit_report(profile):
     """Outputs a clean CLI diagnostic report."""
     print("=" * 60)
-    print("  JARVIS SYSTEM HARDWARE & LOCAL INFERENCE PROFILE")
+    print("  JARVIS SYSTEM HARDWARE PROFILE")
     print("=" * 60)
     print(f" CPU:         {profile['cpu']['name']}")
     print(f" Cores:       {profile['cpu']['physical_cores']} Physical / {profile['cpu']['logical_threads']} Threads")
@@ -200,11 +190,11 @@ def print_audit_report(profile):
     print(f" GPU:         {profile['gpu']['name']} ({profile['gpu']['vendor']})")
     print(f" VRAM:        {profile['gpu']['vram_total_mb']} MB Total ({profile['gpu']['vram_free_mb']} MB Free)")
     print("-" * 60)
-    print(f" Ollama:      {'Online (Port 11434)' if profile['ollama_online'] else 'Offline / Not Detected'}")
+    print(" Local AI:    Disabled (cloud-only)")
     if profile["installed_local_models"]:
         print(f" Local Models: {', '.join(profile['installed_local_models'])}")
     else:
-        print(" Local Models: None found in Ollama library")
+        print(" Local Models: Not used by Jarvis")
     print("-" * 60)
     print(f" Sizing Tier: {profile['recommended_tier']}")
     print(f" Rec. Model:  {profile['recommended_model']} (Active: {profile['active_best_local_model']})")
@@ -213,25 +203,9 @@ def print_audit_report(profile):
 
 
 def apply_profile(profile=None):
-    """Updates settings.json and environment to ensure local fallback and context size are calibrated."""
+    """Updates lightweight hardware diagnostics; never configures a local language model."""
     if profile is None:
         profile = profile_hardware()
-
-    best_model = profile["active_best_local_model"]
-    os.environ["JARVIS_NUM_CTX"] = str(profile["recommended_num_ctx"])
-
-    if store and store.settings().get("allow_local_models", False):
-        s = store.settings()
-        agent_models = list(s.get("agent_models", []))
-        local_entry = f"ollama {best_model} minimal"
-        clean_chain = [entry for entry in agent_models if not entry.startswith("ollama ")]
-        clean_chain.append(local_entry)
-        try:
-            store.update_settings({"agent_models": clean_chain})
-            print(f"[Hardware] Saved optional local model '{local_entry}' into agent_models.")
-        except Exception as e:
-            print(f"[Hardware] Warning: could not update settings: {e}")
-
     return profile
 
 
@@ -270,37 +244,16 @@ def is_gaming_active() -> bool:
 
 
 def arbitrate_vram() -> dict:
-    """Evict local Ollama models during gaming, but only when the user explicitly enables local inference."""
+    """Report gaming state without contacting or managing local language-model servers."""
     global _vram_gaming_active
     gaming = is_gaming_active()
     _vram_gaming_active = gaming
-    if not store or not store.settings().get("allow_local_models", False):
-        return {"gaming_active": gaming, "evicted_models": [], "vram_protection_active": False,
-                "reason": "local AI is disabled"}
-    evicted = []
-
-    if gaming:
-        import requests
-        try:
-            r = requests.get("http://localhost:11434/api/ps", timeout=1.5)
-            if r.ok:
-                models = r.json().get("models", [])
-                for m in models:
-                    m_name = m.get("name")
-                    if m_name:
-                        requests.post("http://localhost:11434/api/generate",
-                                      json={"model": m_name, "keep_alive": 0}, timeout=1.5)
-                        evicted.append(m_name)
-                        print(f"[Hardware/VRAM] Evicted {m_name} from VRAM for gaming performance.", flush=True)
-        except Exception:
-            pass
-
     return {
         "gaming_active": gaming,
-        "evicted_models": evicted,
-        "vram_protection_active": gaming
+        "evicted_models": [],
+        "vram_protection_active": False,
+        "reason": "Jarvis uses cloud AI and does not load local language models",
     }
-
 
 def is_system_idle(cpu_threshold: float = 35.0, require_no_gaming: bool = True) -> bool:
     """Bandwidth / Hardware Scheduler check: returns True only if GPU/CPU is idle and no 3D game is active."""
