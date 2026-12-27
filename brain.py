@@ -408,13 +408,20 @@ def is_local(url):
     if not host:
         return False
     if (host in ("localhost", "host.docker.internal") or "." not in host
-            or host.endswith((".localhost", ".local", ".lan", ".home", ".internal", ".test"))):
+            or host.endswith((".localhost", ".local", ".lan", ".home", ".home.arpa", ".internal", ".test"))):
         return True
     try:
         address = ipaddress.ip_address(host)
-        return address.is_private or address.is_loopback or address.is_link_local or address.is_reserved or address.is_unspecified
+        return not address.is_global
     except ValueError:
-        return False
+        # A public-looking hostname can still resolve to a private or loopback address (DNS rebinding).
+        try:
+            addresses = socket.getaddrinfo(host, urlparse(str(url)).port or 443, proto=socket.IPPROTO_TCP)
+            return not addresses or any(
+                not ipaddress.ip_address(item[4][0].split("%")[0]).is_global for item in addresses
+            )
+        except (socket.gaierror, UnicodeError, OSError, ValueError):
+            return False
 
 
 def ollama_models():
