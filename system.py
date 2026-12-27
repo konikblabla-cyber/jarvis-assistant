@@ -575,19 +575,18 @@ def program_exists(command):
 
 def launch(command, env=None):
     """Start an app without invoking a command interpreter."""
+    import shlex
+
     command = str(command or "").strip()
     if not command:
         raise ValueError("no application or command was specified")
+    args = shlex.split(command, posix=not IS_WINDOWS)
+    if not args:
+        raise ValueError("no application or command was specified")
+
     if IS_WINDOWS:
-        import shlex
-        # Parse the executable and its arguments separately, then let Windows resolve registered apps
-        # (including Opera) through ShellExecute. No cmd.exe / PowerShell command-line evaluation.
-        args = shlex.split(command, posix=False)
-        if not args:
-            raise ValueError("no application or command was specified")
+        # Windows resolves registered apps (including Opera) through ShellExecute.
         executable = args[0]
-        if len(executable) >= 2 and executable[0] == executable[-1] and executable[0] in ("'", '"'):
-            executable = executable[1:-1]
         basename = os.path.basename(executable).lower()
         blocked = {
             "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe",
@@ -597,19 +596,18 @@ def launch(command, env=None):
             "node", "node.exe", "deno", "deno.exe", "bun", "bun.exe",
             "ruby", "ruby.exe", "perl", "perl.exe", "php", "php.exe",
             "java", "java.exe", "javaw", "javaw.exe",
+            "msiexec", "msiexec.exe", "reg", "reg.exe", "schtasks", "schtasks.exe",
+            "sc", "sc.exe", "wmic", "wmic.exe", "certutil", "certutil.exe",
+            "bitsadmin", "bitsadmin.exe",
         }
         script_extensions = {".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta"}
         if basename in blocked or os.path.splitext(basename)[1] in script_extensions:
             raise ValueError("command interpreters and scripts must be run through the separately protected Run Command action")
-        parameters = subprocess.list2cmdline([
-            arg[1:-1] if len(arg) >= 2 and arg[0] == arg[-1] and arg[0] in ("'", '"') else arg
-            for arg in args[1:]
-        ])
-        os.startfile(executable, arguments=parameters, cwd=os.getcwd())
+        os.startfile(executable, arguments=subprocess.list2cmdline(args[1:]), cwd=os.getcwd())
     else:
-        subprocess.Popen(["bash", "-lc", command], start_new_session=True, env=env, stdin=subprocess.DEVNULL,
+        # shell=False prevents model-generated strings from being interpreted as shell commands.
+        subprocess.Popen(args, start_new_session=True, env=env, stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
 
 def open_target(target):
     """Open a web address or file with the default app."""
