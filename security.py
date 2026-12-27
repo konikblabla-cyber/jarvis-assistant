@@ -570,7 +570,7 @@ def get_token_dashboard() -> dict:
         f"- ☁️ **Cloud provider tokens**: {data.get('antigravity_tokens', 0):,}",
         f"- 🖥️ **Historic local-model tokens (disabled)**: {data.get('ollama_tokens', 0):,}",
         f"- 💰 **Approximate token equivalent value**: ${data.get('estimated_savings_usd', 0.0):.2f}",
-        f"- 🎮 **Local model VRAM management (disabled)**: {data.get('vram_arbitrations', 0)} times (saved GPU memory for gaming)\n",
+        "- 🎮 **Local model VRAM management**: disabled; AI inference stays in the cloud\n",
         "**Per-Model Breakdown:**"
     ]
     for m_name, stats in data.get("models", {}).items():
