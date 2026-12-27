@@ -10,7 +10,6 @@ import queue
 import socket
 import sys
 import threading
-import time
 from typing import Any, Dict
 
 _speech_queue = queue.Queue()
