@@ -7,7 +7,7 @@ import store
 import system
 
 GAMES_DIR = os.path.join(system.CONFIG, "games")
-LEGALLY_BLIND_DOCX = r"C:\Users\User\Downloads\Legally Blind Driver — Game Design Document.docx"
+LEGALLY_BLIND_DOCX = os.environ.get("JARVIS_GDD_PATH") or os.path.join(os.path.expanduser("~"), "Downloads", "Legally Blind Driver — Game Design Document.docx")
 
 
 def _slugify(text):
