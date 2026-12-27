@@ -574,10 +574,14 @@ def program_exists(command):
 
 
 def launch(command, env=None):
-    """Start an app without waiting for it."""
+    """Start an app without waiting for it. Windows uses CreateProcess directly, never a shell."""
+    command = str(command or "").strip()
+    if not command:
+        raise ValueError("no application or command was specified")
     if IS_WINDOWS:
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-        subprocess.Popen(f'start "" {command}', shell=True, creationflags=flags, env=env,
+        # shell=False is intentional: a model-provided name/argument must not be interpreted by cmd.exe.
+        subprocess.Popen(command, shell=False, creationflags=flags, env=env,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         subprocess.Popen(["bash", "-lc", command], start_new_session=True, env=env, stdin=subprocess.DEVNULL,
