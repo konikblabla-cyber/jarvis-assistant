@@ -501,6 +501,12 @@ try:
 except RuntimeError:
     pass
 brain.OpenAICompatible("x", "http://localhost:1234/v1", "sk-1")  # (this machine is fine)
+assert brain.is_local("http://localhost:11434")
+assert brain.is_local("http://192.168.1.25:11434/v1")
+assert brain.is_local("http://10.0.0.5:11434/v1")
+assert brain.is_local("http://[::1]:11434/v1")
+assert brain.is_local("http://host.docker.internal:11434/v1")
+assert not brain.is_local("https://api.example.com/v1")
 b = brain.Brain.__new__(brain.Brain)
 b.backends, b.down_until = {}, {}
 assert b.backend("nosuch")[0] is None and "no API key" in b.backend("openai")[1]
