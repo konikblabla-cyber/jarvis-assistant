@@ -593,6 +593,10 @@ def launch(command, env=None):
             "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe",
             "bash", "sh", "wscript", "wscript.exe", "cscript", "cscript.exe",
             "mshta", "mshta.exe", "rundll32", "rundll32.exe", "regsvr32", "regsvr32.exe",
+            "python", "python.exe", "python3", "python3.exe", "pythonw", "pythonw.exe",
+            "node", "node.exe", "deno", "deno.exe", "bun", "bun.exe",
+            "ruby", "ruby.exe", "perl", "perl.exe", "php", "php.exe",
+            "java", "java.exe", "javaw", "javaw.exe",
         }
         script_extensions = {".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta"}
         if basename in blocked or os.path.splitext(basename)[1] in script_extensions:
