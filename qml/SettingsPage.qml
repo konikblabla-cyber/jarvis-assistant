@@ -190,7 +190,7 @@ ScrollPage {
                      checked: !!page.s.screen_rewind; onToggled: page.set("screen_rewind", checked) }
             Line {}
             Toggle { Layout.fillWidth: true; text: "Allow local AI models"
-                     hint: "Off: AI inference stays in the cloud. On: local Ollama or localhost model servers may use your CPU/GPU and electricity."
+                     hint: "Off: AI inference stays in the cloud. On: Ollama or private-network model servers may use local compute and electricity."
                      checked: !!page.s.allow_local_models; onToggled: page.set("allow_local_models", checked) }
             Line {}
             Toggle { Layout.fillWidth: true; text: "Keep PC awake when my phone is away"
@@ -200,7 +200,8 @@ ScrollPage {
     }
 
     Section {
-        title: "Your instructions"        description: "How Jarvis should behave, and things it should know about you."
+        title: "Your instructions"
+        description: "How Jarvis should behave, and things it should know about you."
         Area { text: page.s.extra_instructions || ""; onDone: v => page.set("extra_instructions", v) }
     }
 
