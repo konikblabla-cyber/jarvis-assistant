@@ -555,7 +555,7 @@ def record_token_usage(model: str, input_tokens: int = 0, output_tokens: int = 0
 
 
 def get_token_dashboard() -> dict:
-    """Returns token usage, model tier distribution, and VRAM savings."""
+    """Returns cloud token usage; legacy local-model counters are retained for older saved statistics."""
     data = {"total_requests": 0, "antigravity_tokens": 0, "ollama_tokens": 0, "estimated_savings_usd": 0.0, "vram_arbitrations": 0, "models": {}}
     if os.path.exists(TOKEN_STATS_FILE):
         try:
@@ -567,10 +567,10 @@ def get_token_dashboard() -> dict:
     report_lines = [
         "💳 **Jarvis Model Usage & Spending Dashboard**",
         f"- ⚡ **Total AI Requests**: {data.get('total_requests', 0)}",
-        f"- ☁️ **Antigravity Tokens (Zero-Cost Pro)**: {data.get('antigravity_tokens', 0):,}",
-        f"- 🖥️ **Ollama Local Fallback Tokens**: {data.get('ollama_tokens', 0):,}",
-        f"- 💰 **Estimated API Dollars Saved**: ${data.get('estimated_savings_usd', 0.0):.2f}",
-        f"- 🎮 **VRAM Arbitrator Evictions**: {data.get('vram_arbitrations', 0)} times (saved GPU memory for gaming)\n",
+        f"- ☁️ **Cloud provider tokens**: {data.get('antigravity_tokens', 0):,}",
+        f"- 🖥️ **Historic local-model tokens (disabled)**: {data.get('ollama_tokens', 0):,}",
+        f"- 💰 **Approximate token equivalent value**: ${data.get('estimated_savings_usd', 0.0):.2f}",
+        f"- 🎮 **Local model VRAM management (disabled)**: {data.get('vram_arbitrations', 0)} times (saved GPU memory for gaming)\n",
         "**Per-Model Breakdown:**"
     ]
     for m_name, stats in data.get("models", {}).items():
