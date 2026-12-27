@@ -44,12 +44,11 @@ def _sapi_available() -> bool:
         return False
 
 
-def _create_sapi_voice(pythoncom):
+def _create_sapi_voice():
     """Create SAPI on the worker thread after COM has been initialized there."""
     global _sapi_voice
     import win32com.client
 
-    pythoncom.CoInitialize()
     voice = win32com.client.Dispatch("SAPI.SpVoice")
     try:
         voice.Rate = 1
@@ -69,8 +68,9 @@ def _tts_worker():
     try:
         import pythoncom as com
         pythoncom = com
-        voice = _create_sapi_voice(pythoncom)
+        pythoncom.CoInitialize()
         initialized = True
+        voice = _create_sapi_voice()
         _worker_error = ""
         _worker_ready.set()
 
