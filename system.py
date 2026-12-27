@@ -587,6 +587,8 @@ def launch(command, env=None):
     if IS_WINDOWS:
         # Windows resolves registered apps (including Opera) through ShellExecute.
         executable = args[0]
+        if len(executable) >= 2 and executable[0] == executable[-1] and executable[0] in ("'", '"'):
+            executable = executable[1:-1]
         basename = os.path.basename(executable).lower()
         blocked = {
             "cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe",
@@ -603,7 +605,11 @@ def launch(command, env=None):
         script_extensions = {".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta"}
         if basename in blocked or os.path.splitext(basename)[1] in script_extensions:
             raise ValueError("command interpreters and scripts must be run through the separately protected Run Command action")
-        os.startfile(executable, arguments=subprocess.list2cmdline(args[1:]), cwd=os.getcwd())
+        parameters = [
+            arg[1:-1] if len(arg) >= 2 and arg[0] == arg[-1] and arg[0] in ("'", '"') else arg
+            for arg in args[1:]
+        ]
+        os.startfile(executable, arguments=subprocess.list2cmdline(parameters), cwd=os.getcwd())
     else:
         # shell=False prevents model-generated strings from being interpreted as shell commands.
         subprocess.Popen(args, start_new_session=True, env=env, stdin=subprocess.DEVNULL,
