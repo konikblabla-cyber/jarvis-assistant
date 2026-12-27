@@ -1,6 +1,6 @@
 """Jarvis Skills & Claude Plugin Bridge.
 Loads skills and plugin rules from ~/.agents/skills, ~/.claude/skills, and ~/.claude/plugins
-and seamlessly injects them into LLM system prompts (Gemini Argon, Claude, Ollama).
+and seamlessly injects them into cloud LLM system prompts (Gemini, Claude, and configured public providers).
 """
 import glob
 import json
