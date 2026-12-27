@@ -2039,7 +2039,7 @@ def tool_revert_today():
 
 
 def tool_spending_dashboard():
-    """Per-mode model usage stats (Antigravity vs Ollama fallback) and VRAM arbitrator savings."""
+    """Per-mode cloud model usage statistics and API token totals."""
     import security
     return security.get_token_dashboard()
 
@@ -2205,7 +2205,7 @@ TOOLS.update({
                              niche={"type": "string", "description": "Business sector or keyword", "optional": True},
                              location={"type": "string", "description": "City or area", "optional": True})),
     "revert_today": (tool_revert_today, "One-command universal rollback: reverts all files edited by Jarvis today since midnight.", obj()),
-    "spending_dashboard": (tool_spending_dashboard, "Displays per-mode token usage stats (Antigravity vs Ollama fallback) and VRAM arbitrator savings.", obj()),
+    "spending_dashboard": (tool_spending_dashboard, "Displays cloud-provider model usage statistics and API token totals.", obj()),
     "jev_decide": (tool_jev_decide, "Run a System 1 rapid decision, score rubric, or binary probability check using Jev.",
                    obj(state={"type": "string", "description": "Context or text state to evaluate"},
                        questions={"type": "object", "description": "Map of question_id to question spec with type (noul, choice, score) and instructions"})),
@@ -3076,7 +3076,7 @@ class Brain:
             import psutil, hardware
             cpu = psutil.cpu_percent(interval=0.1)
             vram = hardware.arbitrate_vram()
-            gaming = "Gaming active (Ollama evicted)" if vram.get("gaming_active") else "Ollama ready"
+            gaming = "Gaming active" if vram.get("gaming_active") else "No game detected"
             sys_health = f"CPU {cpu}%, {gaming}"
         except Exception:
             pass
@@ -3383,7 +3383,7 @@ class Brain:
 
     def available_models(self):
         """What each backend offers, for picking models in Settings: {"backends": [{name, models, error?}], "live": [...]}.
-        Backends without a model list (some in local_backends.py) offer the models Jarvis already uses with them."""
+        Public cloud backends without a model list offer the models Jarvis already uses with them."""
         names = list(dict.fromkeys(["aistudio", *BACKENDS, *providers()]))
         known = {}
         for b, m, _ in [e for job in MODEL_JOBS if job != "image" for e in models_for(job)]:
