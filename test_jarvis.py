@@ -549,6 +549,10 @@ last = seen[1][1]["messages"][-1]
 assert last["role"] == "tool" and last["tool_call_id"] == "t1" and '"reminders"' in last["content"], seen[1][1]["messages"][-3:]
 srv.shutdown()
 store.update_settings({"allow_local_models": False})
+blocked_local = brain.Brain.__new__(brain.Brain)
+blocked_local.backends = {}
+assert blocked_local.backend("local")[0] is None  # cached/custom local providers stay blocked in cloud-only mode
+store.save_custom_provider("local", "")
 
 # the voice session's whole config builds (tool schemas included), with the name the user asked for
 from google import genai
@@ -972,6 +976,23 @@ live._go = lambda coro: asked_voice.append(coro) or coro.close()
 live.stopped, live.mic, cancelled = True, False, threading.Event()
 cancelled.set()
 assert live.ask_from_task("Which Sam?", cancelled) is None and asked_voice == [] and live.stopped and not live.mic
+
+# Cloud-only and privacy-sensitive features are off by default.
+assert store.DEFAULT_SETTINGS["language"] == "pl-PL"
+assert store.DEFAULT_SETTINGS["allow_local_models"] is False
+assert store.DEFAULT_SETTINGS["clipboard_monitoring"] is False and store.DEFAULT_SETTINGS["screen_rewind"] is False
+assert store.DEFAULT_SETTINGS["keep_awake_when_away"] is False and store.DEFAULT_SETTINGS["learn_my_voice"] is False
+
+# Risk classification must identify web submissions and common PowerShell file mutations.
+import security
+assert security.classify_tool("browser_click", {}) == security.RED
+assert security.classify_tool("run_command", {"command": "Set-Content notes.txt secret"}) == security.RED
+_real_classify = security.classify_tool
+security.classify_tool = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("simulated guard failure"))
+_guard = brain.Brain.__new__(brain.Brain)
+_guard_result = _guard._run_tool("run_command", {"command": "echo safe"})
+assert "security checks are unavailable" in _guard_result[0]["error"]
+security.classify_tool = _real_classify
 
 # risky commands wait for a yes (unless the safety setting is off); ordinary ones just run
 assert brain.risky_command("rm -rf ~/old") and brain.risky_command("echo hi > notes.txt") and brain.risky_command("ls; sudo reboot")
