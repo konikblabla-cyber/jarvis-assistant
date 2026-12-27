@@ -125,59 +125,21 @@ def get_local_models():
 
 
 def profile_hardware():
-    """Full hardware audit; AI inference runs in the cloud, not on this hardware."""
+    """Report device specifications only; language-model sizing belongs to the cloud provider."""
     cpu = get_cpu_info()
     ram = get_ram_info()
     gpu = get_gpu_info()
-    models = []  # Jarvis never queries local language-model servers
-    vram_mb = gpu.get("vram_total_mb", 0)
-
-    # Compute recommendations
-    if vram_mb >= 15000:
-        recommended_tier = "14B-32B Q4"
-        recommended_model = "qwen2.5:14b"
-        num_ctx = 32768
-    elif vram_mb >= 7000:  # e.g. RTX 3070 8GB
-        recommended_tier = "7B-9B Q4"
-        recommended_model = "qwen2.5:7b"
-        num_ctx = 16384
-    elif vram_mb >= 3500:
-        recommended_tier = "3B-4B Q4"
-        recommended_model = "llama3.2:3b"
-        num_ctx = 8192
-    else:
-        # Fall back to CPU inference sizing by RAM
-        if ram["total_gb"] >= 32:
-            recommended_tier = "CPU 7B Q4"
-            recommended_model = "qwen2.5:7b"
-            num_ctx = 8192
-        else:
-            recommended_tier = "CPU 1.5B-3B Q4"
-            recommended_model = "llama3.2:3b"
-            num_ctx = 4096
-
-    # Select best installed model matching tier if available
-    installed_best = None
-    priority_models = [recommended_model, "qwen2.5:7b", "qwen3.5:latest", "mistral:latest", "llama3.1:latest", "llama3.2:3b"]
-    for pm in priority_models:
-        if pm in models:
-            installed_best = pm
-            break
-    if not installed_best and models:
-        installed_best = models[0]
-
     return {
         "cpu": cpu,
         "ram": ram,
         "gpu": gpu,
-        "ollama_online": len(models) > 0,
-        "installed_local_models": models,
-        "recommended_tier": recommended_tier,
-        "recommended_model": recommended_model,
-        "active_best_local_model": installed_best or recommended_model,
-        "recommended_num_ctx": num_ctx,
+        "ollama_online": False,
+        "installed_local_models": [],
+        "recommended_tier": "Cloud-hosted",
+        "recommended_model": "Cloud provider",
+        "active_best_local_model": "",
+        "recommended_num_ctx": 0,
     }
-
 
 def print_audit_report(profile):
     """Outputs a clean CLI diagnostic report."""
@@ -190,15 +152,7 @@ def print_audit_report(profile):
     print(f" GPU:         {profile['gpu']['name']} ({profile['gpu']['vendor']})")
     print(f" VRAM:        {profile['gpu']['vram_total_mb']} MB Total ({profile['gpu']['vram_free_mb']} MB Free)")
     print("-" * 60)
-    print(" Local AI:    Disabled (cloud-only)")
-    if profile["installed_local_models"]:
-        print(f" Local Models: {', '.join(profile['installed_local_models'])}")
-    else:
-        print(" Local Models: Not used by Jarvis")
-    print("-" * 60)
-    print(f" Sizing Tier: {profile['recommended_tier']}")
-    print(f" Rec. Model:  {profile['recommended_model']} (Active: {profile['active_best_local_model']})")
-    print(f" Context Win: {profile['recommended_num_ctx']} tokens (JARVIS_NUM_CTX)")
+    print(" AI inference: Cloud-hosted (no local LLM)")
     print("=" * 60)
 
 
