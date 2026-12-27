@@ -119,6 +119,11 @@ _snapshots = []  # list of dicts: {"id", "timestamp", "type": "git"|"file", "tar
 def classify_tool(tool_name: str, args: dict) -> str:
     """Classifies a tool execution into Green, Yellow, or Red using Jev System 1 risk assessment."""
     tier = TOOL_TIERS.get(tool_name, RED)
+    if tool_name == "launch":
+        command = str(args.get("command", "") or args.get("app", "") or "").strip()
+        executable = command.split()[0].strip("\\\"\'") if command else ""
+        if (len(executable) >= 3 and executable[1:3] in (":\\", ":/")) or executable.startswith("\\\\"):
+            return RED  # launching an arbitrary executable by full path needs explicit approval
     if tool_name == "run_command":
         cmd = args.get("command", "") or args.get("cmd", "") or args.get("CommandLine", "") or ""
         if DESTRUCTIVE_COMMAND_PATTERNS.search(str(cmd)):
@@ -139,7 +144,7 @@ def classify_tool(tool_name: str, args: dict) -> str:
     if tool_name == "browser_fill" and args.get("submit"):
         return RED
     if tool_name == "test_spigot_plugin":
-        return RED if args.get("action") in ("start", "stop", "deploy") else GREEN
+        return GREEN if args.get("action") in ("list", "status", "inspect", "test") else RED
     if tool_name in ("write_file", "edit_file", "delete_file", "build_and_heal", "browser_click"):
         return RED
     return tier
