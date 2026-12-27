@@ -121,7 +121,7 @@ def classify_tool(tool_name: str, args: dict) -> str:
     tier = TOOL_TIERS.get(tool_name, RED)
     if tool_name == "launch":
         command = str(args.get("command", "") or args.get("app", "") or "").strip()
-        executable = command.split()[0].removeprefix(\'"\').removeprefix("\'") if command else ""
+        executable = command.split()[0].removeprefix('"').removeprefix("'") if command else ""
         if (len(executable) >= 3 and executable[1:3] in (":\\", ":/")) or executable.startswith("\\\\"):
             return RED  # launching an arbitrary executable by full path needs explicit approval
     if tool_name == "run_command":
