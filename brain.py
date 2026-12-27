@@ -394,12 +394,9 @@ BACKENDS = {"aistudio": AIStudio, "antigravity": Antigravity}
 
 
 # ---------------------------------------------------------------- any OpenAI-compatible API, with your own key
-OLLAMA = (os.environ.get("OLLAMA_HOST") or "http://localhost:11434").rstrip("/")
-OLLAMA = OLLAMA if "://" in OLLAMA else "http://" + OLLAMA
 PROVIDERS = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com/v1",
              "openrouter": "https://openrouter.ai/api/v1", "groq": "https://api.groq.com/openai/v1",
-             "deepseek": "https://api.deepseek.com/v1", "mistral": "https://api.mistral.ai/v1", "xai": "https://api.x.ai/v1",
-             "ollama": OLLAMA + "/v1"}
+             "deepseek": "https://api.deepseek.com/v1", "mistral": "https://api.mistral.ai/v1", "xai": "https://api.x.ai/v1"}
 
 
 def providers():
@@ -422,13 +419,8 @@ def is_local(url):
 
 
 def ollama_models():
-    """The models Ollama has downloaded, or an empty list when local AI is disabled."""
-    if not store.settings().get("allow_local_models", False):
-        return []
-    try:
-        return [m["name"] for m in requests.get(OLLAMA + "/api/tags", timeout=2).json().get("models", [])]
-    except (requests.RequestException, ValueError):
-        return None
+    """Local model discovery is intentionally disabled: Jarvis uses cloud AI only."""
+    return []
 
 
 def to_openai(contents, system=None, signatures=False):
@@ -754,12 +746,12 @@ def tool_act(steps, screenshot_after=True, fast=False, halt=None):
 # others in front. Through Google accounts: Flash on low for careful looks and second tries (reading a Sudoku grid took
 # 5 s on low, 27 s on medium, and solving one in a look timed out on every level), Flash Lite for quick looks, clicks and
 # search (as accurate on test screens, 2-3x faster)
-SEARCH_MODELS = [("antigravity", "gemini-3.1-flash-lite", "minimal"), ("aistudio", "gemini-3.5-flash-lite", "minimal"), ("aistudio", "gemini-3.8-flash", "low"), ("ollama", "qwen2.5:7b", "minimal")]
+SEARCH_MODELS = [("antigravity", "gemini-3.1-flash-lite", "minimal"), ("aistudio", "gemini-3.5-flash-lite", "minimal"), ("aistudio", "gemini-3.8-flash", "low")]
 
 LOOK_MODELS = [("antigravity", "gemini-3.8-flash", "low"), ("aistudio", "gemini-3.8-flash", "low"), ("aistudio", "gemini-3.7-flash", "low"),
-               ("aistudio", "gemini-3.5-flash-lite", "minimal"), ("ollama", "qwen2.5:7b", "minimal")]
+               ("aistudio", "gemini-3.5-flash-lite", "minimal")]
 POINT_MODELS_STRONG = [("antigravity", "gemini-3.8-flash", "low"), ("aistudio", "gemini-3.8-flash", "low"), ("aistudio", "gemini-3.7-flash", "low"),
-                      ("aistudio", "gemini-3.5-flash-lite", "minimal"), ("ollama", "qwen2.5:7b", "minimal")]
+                      ("aistudio", "gemini-3.5-flash-lite", "minimal")]
 # where to click: Gemini is trained on the 0-1000 grid; the small models aim about as well, much faster
 POINT_MODELS = [("antigravity", "gemini-3.1-flash-lite", "minimal"), ("aistudio", "gemini-3.5-flash-lite", "minimal"), ("aistudio", "gemini-3.1-flash-lite", "minimal"),
                 ("aistudio", "gemini-3.8-flash", "low")]
@@ -3413,9 +3405,8 @@ class Brain:
     def backend(self, name):
         """The backend called `name`, made on first use for providers from Settings; (None, why) if it can't be."""
         url = providers().get(name)
-        if not store.settings().get("allow_local_models", False) and (
-                name == "ollama" or (name not in BACKENDS and url and is_local(url))):
-            return None, "local AI is disabled; enable 'Allow local AI models' in Settings to use this computer for inference"
+        if name == "ollama" or (name not in BACKENDS and url and is_local(url)):
+            return None, "local AI is disabled; Jarvis only uses cloud AI providers"
         if name not in self.backends:
             if name not in BACKENDS and not url:
                 return None, "unknown backend (the Models page)"
