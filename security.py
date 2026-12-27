@@ -58,19 +58,36 @@ TOOL_TIERS = {
     "notes": YELLOW,
     "media": YELLOW,
     "manage_operators": YELLOW,
+    "launch": YELLOW,
+    "act": YELLOW,
+    "click": YELLOW,
+    "type_text": YELLOW,
+    "press_keys": YELLOW,
+    "open_url": YELLOW,
+    "browser_launch": YELLOW,
+    "browser_list_tabs": GREEN,
+    "browser_get_dom": GREEN,
+    "browser_navigate": YELLOW,
+    "browser_click": RED,
+    "browser_fill": YELLOW,
+    "spawn_subagent": YELLOW,
+    "goal_dispatch_worker": YELLOW,
+    "cancel_subagent": YELLOW,
     # Red
     "run_command": RED,
     "close_window": RED,
     "write_file": RED,
     "edit_file": RED,
     "delete_file": RED,
+    "build_and_heal": RED,
 }
 
 # Red command keywords for shell commands
 DESTRUCTIVE_COMMAND_PATTERNS = re.compile(
-    r"\b(rm|del|rmdir|Remove-Item|format|Stop-Process|taskkill|drop\s+database|drop\s+table|"
-    r"git\s+reset|git\s+clean|git\s+push\s+--force|shutdown|reboot|Set-ExecutionPolicy|reg\s+add|"
-    r"Invoke-WebRequest|curl|wget|chmod\s+777|dd\s+if=)\b",
+    r"\b(rm|del|rmdir|Remove-Item|Move-Item|Copy-Item|Set-Content|Add-Content|Clear-Content|Out-File|"
+    r"Format-Volume|Clear-Disk|Stop-Process|Stop-Computer|Restart-Computer|taskkill|drop\s+database|drop\s+table|"
+    r"git\s+reset|git\s+clean|git\s+push\s+--force|shutdown|reboot|Set-ExecutionPolicy|reg\s+(add|delete)|"
+    r"Invoke-Expression|iex|Invoke-WebRequest|curl|wget|chmod\s+777|dd\s+if=)\b",
     re.I
 )
 
@@ -87,13 +104,19 @@ def classify_tool(tool_name: str, args: dict) -> str:
     tier = TOOL_TIERS.get(tool_name, YELLOW)
     if tool_name == "run_command":
         cmd = args.get("command", "") or args.get("cmd", "") or args.get("CommandLine", "") or ""
+        if DESTRUCTIVE_COMMAND_PATTERNS.search(str(cmd)):
+            return RED
         try:
             import jev
             risk = jev.assess_command_risk(cmd)
             return risk.get("tier", RED)
         except Exception:
             return RED
-    if tool_name in ("write_file", "edit_file", "delete_file"):
+    if tool_name == "browser_fill" and args.get("submit"):
+        return RED
+    if tool_name == "test_spigot_plugin":
+        return RED if args.get("action") in ("start", "stop", "deploy") else GREEN
+    if tool_name in ("write_file", "edit_file", "delete_file", "build_and_heal", "browser_click"):
         return RED
     return tier
 
