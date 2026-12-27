@@ -407,7 +407,17 @@ def providers():
 
 
 def is_local(url):
-    return urlparse(url).hostname in ("localhost", "127.0.0.1", "::1")
+    """Treat loopback, private, link-local and local-network hostnames as local compute."""
+    host = (urlparse(str(url or "")).hostname or "").rstrip(".").lower()
+    if not host:
+        return False
+    if host in ("localhost", "host.docker.internal") or host.endswith((".localhost", ".local")):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+        return address.is_private or address.is_loopback or address.is_link_local or address.is_reserved or address.is_unspecified
+    except ValueError:
+        return False
 
 
 def ollama_models():
