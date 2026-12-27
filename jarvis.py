@@ -1822,7 +1822,8 @@ def models_info():
         gemini = False
     custom = store.custom_providers()
     rows = [{"name": "aistudio", "url": "Google AI Studio (Gemini; also the voice)", "key": gemini, "custom": False, "local": False}]
-    rows += [{"name": n, "url": u, "key": bool(store.secret(n)), "custom": n in custom, "local": brain_mod.is_local(u)}
+    rows += [{"name": n, "url": u, "key": bool(store.secret(n)), "custom": n in custom,
+              "local": brain_mod.is_local(u), "blocked": brain_mod.is_local(u)}
              for n, u in brain_mod.providers().items()]
     google = [{"email": a["email"], "source": a["source"]} for a in brain_mod.google_accounts()]
     return {"providers": rows, "storage": store.key_storage(), "ollama": brain_mod.ollama_models(),
