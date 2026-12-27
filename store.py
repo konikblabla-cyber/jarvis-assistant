@@ -266,7 +266,7 @@ ROUTINES_FILE = os.path.join(DATA, "routines.json")
 DEFAULT_ROUTINES = {
     "start my morning": "launch daily apps, queue morning playlist on Spotify, and read the morning briefing with calendar, Classroom deadlines, overnight trend scout hits, lead radar results, and system health",
     "study mode": "close distractions, set a 50-minute focus timer, and open notes",
-    "game mode": "evict Ollama from VRAM for maximum GPU performance and enable whisper-follow mode"
+    "game mode": "close distractions, use low-latency voice mode, and keep all AI inference in the cloud; do not start local models"
 }
 
 
