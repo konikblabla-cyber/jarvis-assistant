@@ -1,6 +1,5 @@
-"""Jarvis's brain: a Gemini agent with PC tools, web search, Photopea and plugins (MCP servers, e.g. Composio).
-Models come from your Google AI Studio API key (GEMINI_API_KEY, in the environment or the env file in Jarvis's config
-folder). An optional local_backends.py can add more backends (see the README). The "agent_models" setting decides the order."""
+"""Jarvis's cloud AI brain: Gemini and approved public cloud model providers, with PC tools and MCP plugins.
+Model requests are sent to cloud providers. Local language-model backends are deliberately not loaded or supported."""
 import asyncio, base64, hashlib, ipaddress, json, os, re, select, shutil, socket, subprocess, tempfile, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlencode, urlparse
@@ -389,7 +388,7 @@ class Antigravity:
         return sorted({re.sub(r"-tiered$", "", k) for k, v in found.items() if isinstance(v, dict) and v.get("supportsThinking")})
 
 
-# name -> class with generate(contents, model, thinking, tools=None, system=None, **options); local_backends.py may add more
+# Only cloud-hosted built-in model providers are loaded.
 BACKENDS = {"aistudio": AIStudio, "antigravity": Antigravity}
 
 
@@ -472,7 +471,7 @@ def from_openai(reply):
 
 
 class OpenAICompatible:
-    """OpenAI, Anthropic, OpenRouter, Groq, Ollama and anything else with an OpenAI-style /chat/completions."""
+    """Public cloud providers with an OpenAI-style /chat/completions API."""
 
     def __init__(self, name, url, key=""):
         if key and urlparse(url).scheme != "https" and not is_local(url):
@@ -493,7 +492,7 @@ class OpenAICompatible:
         except requests.Timeout:
             raise Overloaded("timed out")
         except requests.ConnectionError:
-            raise Overloaded(f"can't reach {self.url}" + (" (is Ollama running?)" if self.name == "ollama" else ""))
+            raise Overloaded(f"can't reach cloud provider {urlparse(self.url).hostname}")
         if not r.ok:
             raise http_error(r)
         try:
@@ -515,7 +514,7 @@ class OpenAICompatible:
         try:
             r = self.http.get(f"{self.url}/models", headers=headers, timeout=8)
         except requests.ConnectionError:
-            raise RuntimeError("isn't running" if self.name == "ollama" else f"can't reach {urlparse(self.url).hostname}")
+            raise RuntimeError(f"can't reach {urlparse(self.url).hostname}")
         if not r.ok:
             raise http_error(r)
         return sorted(m["id"] for m in r.json().get("data", []))
@@ -742,8 +741,7 @@ def tool_act(steps, screenshot_after=True, fast=False, halt=None):
     return {"result": done, "note": "screenshot taken after the steps is attached", **sent_note}, tool_screenshot()[1]
 
 
-# the signed-in Google accounts first (skipped when there are none), then the AI Studio key; local_backends.py can put
-# others in front. Through Google accounts: Flash on low for careful looks and second tries (reading a Sudoku grid took
+# the signed-in Google accounts first (skipped when there are none), then public cloud AI Studio endpoints. Through Google accounts: Flash on low for careful looks and second tries (reading a Sudoku grid took
 # 5 s on low, 27 s on medium, and solving one in a look timed out on every level), Flash Lite for quick looks, clicks and
 # search (as accurate on test screens, 2-3x faster)
 SEARCH_MODELS = [("antigravity", "gemini-3.1-flash-lite", "minimal"), ("aistudio", "gemini-3.5-flash-lite", "minimal"), ("aistudio", "gemini-3.8-flash", "low")]
@@ -2774,7 +2772,7 @@ def chain():
     return [entry(line) for line in store.settings()["agent_models"]]
 
 
-# what each job runs on: the "<job>_models" setting when it's set, else the built-in list (which local_backends.py may extend)
+# what each job runs on: the "<job>_models" setting when it's set, else the built-in cloud-only list
 MODEL_JOBS = {
     "agent": ("Background tasks", "Long jobs handed off with do_task: they need the most thinking."),
     "phone": ("Mobile App (Remote)", "Ultra-fast low-latency responses for the Android phone app."),
@@ -3740,7 +3738,4 @@ def trim(msgs, keep=80):
             break
 
 
-try:  # optional and gitignored: your own model backends and model lists (see the README)
-    __import__("local_backends")  # (it registers itself in BACKENDS)
-except ImportError:
-    pass
+# Local model extension modules are intentionally not imported: inference is cloud-only.
