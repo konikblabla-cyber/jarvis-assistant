@@ -358,8 +358,9 @@ async def twice():
 first, second = asyncio.run(twice())
 assert first > 5 and second < 0.5, (first, second)
 
-# learning the user's voice: a wake-up followed by a request is kept as theirs, one dismissed in silence as not
+# learning the user's voice is opt-in: the verifier saves samples only after the user enables it
 import tempfile, os
+store.update_settings({"learn_my_voice": True})
 jarvis.WAKE_DIR = tempfile.mkdtemp()
 lrn = jarvis.VoiceLearner()
 clip = np.zeros(16000, np.int16)
@@ -367,6 +368,7 @@ lrn.woke(clip); lrn.judge(True)
 lrn.woke(clip); lrn.judge(False)
 lrn.woke(clip); lrn.pending = (lrn.pending[0] - 60, clip); lrn.judge(True)  # too long ago to tell: dropped
 assert (len(os.listdir(lrn.dirs["yes"])), len(os.listdir(lrn.dirs["no"]))) == (1, 1)
+store.update_settings({"learn_my_voice": False})
 
 # session search finds words inside conversations, not just titles
 ss = store.Sessions.__new__(store.Sessions)
@@ -535,6 +537,7 @@ class Fake(BaseHTTPRequestHandler):
         pass
 srv = HTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+store.update_settings({"allow_local_models": True})  # explicit opt-in for this local-provider unit test
 store.save_custom_provider("local", f"http://127.0.0.1:{srv.server_port}/v1")
 b = brain.Brain.__new__(brain.Brain)
 b.backends, b.down_until, b.contents, b.cancel, b.plugins, b.app_tools, b.notify = {}, {}, [], threading.Event(), {}, {}, print
@@ -545,6 +548,7 @@ assert seen[0][0] is None and any(t["function"]["name"] == "list_reminders" for 
 last = seen[1][1]["messages"][-1]
 assert last["role"] == "tool" and last["tool_call_id"] == "t1" and '"reminders"' in last["content"], seen[1][1]["messages"][-3:]
 srv.shutdown()
+store.update_settings({"allow_local_models": False})
 
 # the voice session's whole config builds (tool schemas included), with the name the user asked for
 from google import genai
