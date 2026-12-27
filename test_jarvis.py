@@ -550,21 +550,24 @@ class Fake(BaseHTTPRequestHandler):
         pass
 srv = HTTPServer(("127.0.0.1", 0), Fake)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-store.update_settings({"allow_local_models": True})  # explicit opt-in for this local-provider unit test
-store.save_custom_provider("local", f"http://127.0.0.1:{srv.server_port}/v1")
+local_url = f"http://127.0.0.1:{srv.server_port}/v1"
+store.save_custom_provider("local", local_url)
+# Exercise the OpenAI-compatible adapter in isolation; production backend routing blocks this local endpoint.
+adapter = brain.OpenAICompatible("local", local_url, "")
 b = brain.Brain.__new__(brain.Brain)
 b.backends, b.down_until, b.contents, b.cancel, b.plugins, b.app_tools, b.notify = {}, {}, [], threading.Event(), {}, {}, print
 b.ask_lock, b.remote = threading.Lock(), False
+production_backend = b.backend
+b.backend = lambda name: (adapter, "") if name == "local" else production_backend(name)
 brain.chain = lambda: [("local", "tiny-model", "low")]
 assert b.ask("any reminders?") == "You have no reminders."
 assert seen[0][0] is None and any(t["function"]["name"] == "list_reminders" for t in seen[0][1]["tools"])
 last = seen[1][1]["messages"][-1]
 assert last["role"] == "tool" and last["tool_call_id"] == "t1" and '"reminders"' in last["content"], seen[1][1]["messages"][-3:]
 srv.shutdown()
-store.update_settings({"allow_local_models": False})
 blocked_local = brain.Brain.__new__(brain.Brain)
 blocked_local.backends = {}
-assert blocked_local.backend("local")[0] is None  # cached/custom local providers stay blocked in cloud-only mode
+assert blocked_local.backend("local")[0] is None  # local inference is blocked, even for custom providers
 store.save_custom_provider("local", "")
 
 # the voice session's whole config builds (tool schemas included), with the name the user asked for
@@ -992,7 +995,7 @@ assert live.ask_from_task("Which Sam?", cancelled) is None and asked_voice == []
 
 # Cloud-only and privacy-sensitive features are off by default.
 assert store.DEFAULT_SETTINGS["language"] == "pl-PL"
-assert store.DEFAULT_SETTINGS["allow_local_models"] is False
+assert "allow_local_models" not in store.DEFAULT_SETTINGS
 assert store.DEFAULT_SETTINGS["clipboard_monitoring"] is False and store.DEFAULT_SETTINGS["screen_rewind"] is False
 assert store.DEFAULT_SETTINGS["keep_awake_when_away"] is False and store.DEFAULT_SETTINGS["learn_my_voice"] is False
 
