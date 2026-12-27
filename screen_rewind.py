@@ -214,18 +214,24 @@ class ScreenRewindSampler:
         self.interval = interval
         self.running = False
         self._thread: Optional[threading.Thread] = None
+        self._generation = 0
+        self._stop_event = threading.Event()
 
     def start(self):
         if self.running:
             return
         self.running = True
+        self._generation += 1
+        generation = self._generation
+        self._stop_event.clear()
 
         def _loop():
             last_title = ""
             last_app = ""
-            while self.running:
+            while self.running and generation == self._generation:
                 try:
-                    time.sleep(self.interval)
+                    if self._stop_event.wait(self.interval) or generation != self._generation:
+                        break
 
                     # 1. Skip if heavy 3D game active
                     if hardware.is_gaming_active():
@@ -268,6 +274,11 @@ class ScreenRewindSampler:
 
     def stop(self):
         self.running = False
+        self._generation += 1
+        self._stop_event.set()
+        thread = self._thread
+        if thread and thread is not threading.current_thread():
+            thread.join(timeout=3.0)
 
 
 _sampler_instance: Optional[ScreenRewindSampler] = None
