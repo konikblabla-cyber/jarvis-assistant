@@ -180,6 +180,7 @@ ScrollPage {
     Section {
         title: "Privacy & performance"
         description: "These features are off by default. Turn on only the background monitoring you actually want."
+        Txt { kind: "small"; text: "AI models always run in the cloud. This PC does not load local language models."; Layout.fillWidth: true }
         Switches {
             Toggle { Layout.fillWidth: true; text: "Clipboard history"
                      hint: "Reads copied text every 0.5 s and stores a short local history. Nothing is sent to the cloud unless you ask Jarvis to use it."
@@ -188,10 +189,6 @@ ScrollPage {
             Toggle { Layout.fillWidth: true; text: "Screen Rewind"
                      hint: "When the active app/window changes, extracts visible text locally for later search. Does not run unless enabled."
                      checked: !!page.s.screen_rewind; onToggled: page.set("screen_rewind", checked) }
-            Line {}
-            Toggle { Layout.fillWidth: true; text: "Allow local AI models"
-                     hint: "Off: AI inference stays in the cloud. On: Ollama or private-network model servers may use local compute and electricity."
-                     checked: !!page.s.allow_local_models; onToggled: page.set("allow_local_models", checked) }
             Line {}
             Toggle { Layout.fillWidth: true; text: "Keep PC awake when my phone is away"
                      hint: "Lets the phone connect remotely while you are away, but prevents normal sleep and uses more electricity."
