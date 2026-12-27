@@ -2488,10 +2488,28 @@ def serve_app(live, brain):
                     return self._send(403, {"error": "forbidden"})
                 if path == "/v1/chat/completions":
                     try:
-                        req_len = int(self.headers.get("Content-Length", 0))
-                        body_data = json.loads(self.rfile.read(req_len) or b"{}")
+                        try:
+                            req_len = int(self.headers.get("Content-Length", "0"))
+                        except (TypeError, ValueError):
+                            return self._send(400, {"error": "invalid Content-Length"})
+                        if req_len <= 0:
+                            return self._send(400, {"error": "request body is empty"})
+                        if req_len > 10 * 1024 * 1024:
+                            return self._send(413, {"error": "request body exceeds 10 MiB"})
+                        raw_body = self.rfile.read(req_len)
+                        if len(raw_body) != req_len:
+                            return self._send(400, {"error": "incomplete request body"})
+                        try:
+                            body_data = json.loads(raw_body)
+                        except (json.JSONDecodeError, UnicodeDecodeError):
+                            return self._send(400, {"error": "request body must be valid JSON"})
+                        if not isinstance(body_data, dict):
+                            return self._send(400, {"error": "request body must be a JSON object"})
                         model_name = body_data.get("model", "jarvis-agent")
                         messages = body_data.get("messages", [])
+                        if (not isinstance(messages, list) or len(messages) > 100
+                                or any(not isinstance(message, dict) for message in messages)):
+                            return self._send(400, {"error": "messages must be a list of at most 100 objects"})
                         stream = bool(body_data.get("stream", False))
 
                         prompt_parts = []
